@@ -14,10 +14,12 @@ import { defineComponent, onActivated, onMounted, ref, watch, reactive, computed
 import { EchartsUI, useEcharts, echarts } from '@vben/plugins/echarts';
 import { useWebSocket } from '@vueuse/core';
 import { useAccessStore } from '@vben/stores';
+import { useAppConfig } from '@vben/hooks';
 import dayjs from 'dayjs';
 
 
 const accessStore = useAccessStore();
+const { apiURL } = useAppConfig(import.meta.env, import.meta.env.PROD);
 
 type Record = {
     e: string;
@@ -25,7 +27,10 @@ type Record = {
 }
 
 function getWsServerUrl() {
-    return 'ws://' + window.location.host + '/api/monitor/ws?access_token=' + encodeURIComponent(String(accessStore.accessToken));
+    // 与 request.ts 共用 apiURL，避免部署时接口前缀不一致
+    const base = String(apiURL || '').replace(/\/$/, '');
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return protocol + '//' + window.location.host + base + '/monitor/ws?access_token=' + encodeURIComponent(String(accessStore.accessToken));
 }
 const state = reactive({
     server: getWsServerUrl(),
