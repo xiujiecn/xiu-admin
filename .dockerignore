@@ -1,0 +1,46 @@
+# 构建上下文排除项：避免把本地凭据与冗余产物打进镜像
+# 注意：server/config/config.yaml 与 server/hack/config.yaml 含真实凭据，严禁入镜像
+
+# 本地运行配置（含数据库/Redis/邮箱凭据）
+server/config/config.yaml
+server/hack/config.yaml
+
+# 版本控制与编辑器
+.git
+.gitignore
+.gitattributes
+.idea
+.vscode
+.claude
+.workbuddy
+
+# 依赖与构建产物
+**/node_modules
+vue/dist
+vue/apps/*/dist
+vue/docs
+vue/playground
+**/.turbo
+**/.cache
+**/.build
+*.log
+log
+
+# 运行时数据（日志、上传文件、缓存）
+server/resource/log
+server/resource/upload
+server/resource/cache
+server/temp
+server/output
+server/bin
+server/.build
+
+# 文档与杂项
+docs
+tree.txt
+*.tar.gz
+*.zip
+
+# 镜像内由 Dockerfile 生成的前端产物目录
+server/resource/public/*
+!server/resource/public/.gitkeep

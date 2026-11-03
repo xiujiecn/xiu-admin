@@ -93,3 +93,6 @@ docs/.vitepress/dist.tar.gz
 
 .claude
 .workbuddy
+
+# 部署环境变量（含真实密码）
+deploy/.env

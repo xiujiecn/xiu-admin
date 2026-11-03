@@ -1,0 +1,102 @@
+# ==============================================================================
+# XiuAdmin 一键部署：MySQL 8.0 + Redis 7.2 + 前后端一体应用
+#
+# 使用：
+#   cp .env.example .env    # 按需修改密码
+#   ./run.sh                # 或 docker compose up -d
+#
+# 首次启动时 MySQL 会自动执行 mysql/init/ 下的初始化脚本建表并写入初始数据。
+# ==============================================================================
+
+name: xiuadmin
+
+services:
+  mysql:
+    image: ${REGISTRY:-crpi-svwhn8x8nvask31h.cn-beijing.personal.cr.aliyuncs.com/xjzlpublic}/mysql:8.0
+    container_name: xiuadmin-mysql
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_general_ci
+      - --default-time-zone=+08:00
+      - --lower-case-table-names=0
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请在 .env 中设置 MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-xiu_admin}
+      MYSQL_USER: ${MYSQL_USER:-xiu_admin}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?请在 .env 中设置 MYSQL_PASSWORD}
+      TZ: Asia/Shanghai
+    volumes:
+      - mysql-data:/var/lib/mysql
+      # 仅在数据目录为空（首次启动）时执行
+      - ./mysql/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - mysqladmin ping -h 127.0.0.1 -uroot -p"$$MYSQL_ROOT_PASSWORD" --silent
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+    networks:
+      - xiuadmin
+
+  redis:
+    image: ${REGISTRY:-crpi-svwhn8x8nvask31h.cn-beijing.personal.cr.aliyuncs.com/xjzlpublic}/redis:7.2
+    container_name: xiuadmin-redis
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --requirepass
+      - ${REDIS_PASSWORD:?请在 .env 中设置 REDIS_PASSWORD}
+      - --appendonly
+      - "yes"
+    environment:
+      TZ: Asia/Shanghai
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "--no-auth-warning", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    networks:
+      - xiuadmin
+
+  app:
+    image: ${REGISTRY:-crpi-svwhn8x8nvask31h.cn-beijing.personal.cr.aliyuncs.com/xjzlpublic}/xiu-admin:${APP_TAG:-latest}
+    container_name: xiuadmin-app
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "${APP_PORT:-8199}:8199"
+    environment:
+      TZ: Asia/Shanghai
+      XGEN_SERVER_ADDRESS: ":8199"
+      # GoFrame 连接串格式：mysql:用户:密码@tcp(主机:端口)/库名?参数
+      XGEN_DB_LINK: "mysql:${MYSQL_USER:-xiu_admin}:${MYSQL_PASSWORD}@tcp(mysql:3306)/${MYSQL_DATABASE:-xiu_admin}?charset=utf8mb4&parseTime=True&loc=Asia%2FShanghai"
+      XGEN_REDIS_ADDRESS: "redis:6379"
+      XGEN_REDIS_PASS: "${REDIS_PASSWORD}"
+      XGEN_JWT_KEY: ${JWT_SIGNING_KEY:?请在 .env 中设置 JWT_SIGNING_KEY}
+    volumes:
+      - app-upload:/app/resource/upload
+      - app-log:/app/resource/log
+      - app-cache:/app/resource/cache
+    networks:
+      - xiuadmin
+
+volumes:
+  mysql-data:
+  redis-data:
+  app-upload:
+  app-log:
+  app-cache:
+
+networks:
+  xiuadmin:
+    driver: bridge
