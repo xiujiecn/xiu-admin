@@ -95,6 +95,14 @@ database:
     maxIdle: 30 #连接池最大闲置的连接数
     maxOpen: 100 #连接池最大打开的连接数
     maxLifetime: 120 #(单位秒)连接对象可重复使用的时间长度
+  # 内存数据库：角色/菜单/字典/配置/部门/岗位等表会常驻内存，缺失该配置会导致
+  # 登录时角色查询出现空指针
+  memorydb:
+    link: "sqlite::@file(:memory:)"
+    debug: true
+    maxIdle: 1
+    maxOpen: 1
+    maxLifetime: 30
 
 # 缓存配置
 cache:
