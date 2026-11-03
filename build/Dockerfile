@@ -44,7 +44,14 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
     pnpm install --frozen-lockfile
 
 # 构建前端主应用
-RUN pnpm --filter @vben/web-antd run build
+#
+# 不能只执行 `pnpm --filter @vben/web-antd run build`：workspace 内部包
+# （@core/*、@vben/*）的 package.json 把 "development" 条件导出指向 src/*.ts，
+# 只有 dist 存在时才会走 "default" 分支。dist 被 .gitignore 排除，全新检出时
+# 不存在，Vite 会退回解析 TS 源码，产物里残留 /app/packages/**/src/*.ts 绝对
+# 路径，运行时报 importModule is not defined 并卡在加载页。
+# 根目录 build 脚本经 turbo 按依赖顺序先构建各内部包，再构建应用。
+RUN pnpm run build:antd
 
 # ------------------------------------------------------------------------------
 # 阶段二：后端编译（Go）
