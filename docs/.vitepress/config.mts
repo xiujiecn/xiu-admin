@@ -49,6 +49,7 @@ function sidebarGuide(): DefaultTheme.SidebarItem[] {
         { text: '环境部署', link: '/start/environment' },
         { text: '系统安装', link: '/start/install' },
         { text: '生产部署', link: '/start/deploy' },
+        { text: 'Docker Compose 部署', link: '/start/docker-deploy' },
         { text: '常见问题', link: '/start/issue' },
       ]
     },
