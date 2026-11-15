@@ -223,11 +223,17 @@ func (c *sSysJob) taskRun(ctx context.Context, job *entity.SysJob) error {
 	}
 
 	taskData := tasks.Task{
-		ID:         fmt.Sprintf("%s-job-%d", job.InvokeTarget, job.JobId),
-		TaskType:   "Type-" + gconv.String(job.MisfirePolicy),
-		MethodName: actualName,
-		Params:     paramArr,
-		Explain:    job.JobName,
+		ID:           fmt.Sprintf("%s-job-%d", job.InvokeTarget, job.JobId),
+		TaskType:     "Type-" + gconv.String(job.MisfirePolicy),
+		MethodName:   actualName,
+		Params:       paramArr,
+		Explain:      job.JobName,
+		TenantId:     job.TenantId,
+		JobId:        job.JobId,
+		JobGroup:     job.JobGroup,
+		InvokeTarget: job.InvokeTarget,
+		JobParams:    job.JobParams,
+		TriggerType:  consts.SysJobLogTriggerCron,
 	}
 	runPayload, _ := json.Marshal(taskData)
 	if job.MisfirePolicy == consts.SysJobMisfirePolicyMulty {
@@ -334,11 +340,17 @@ func (c *sSysJob) Exec(ctx context.Context, jobId int64) error {
 	}
 
 	taskData := tasks.Task{
-		ID:         fmt.Sprintf("%s-job-%d", exists.InvokeTarget, exists.JobId),
-		TaskType:   "Type-" + gconv.String(exists.MisfirePolicy),
-		MethodName: actualName,
-		Params:     paramArr,
-		Explain:    exists.JobName,
+		ID:           fmt.Sprintf("%s-job-%d", exists.InvokeTarget, exists.JobId),
+		TaskType:     "Type-" + gconv.String(exists.MisfirePolicy),
+		MethodName:   actualName,
+		Params:       paramArr,
+		Explain:      exists.JobName,
+		TenantId:     exists.TenantId,
+		JobId:        exists.JobId,
+		JobGroup:     exists.JobGroup,
+		InvokeTarget: exists.InvokeTarget,
+		JobParams:    exists.JobParams,
+		TriggerType:  consts.SysJobLogTriggerManual,
 	}
 	runPayload, _ := json.Marshal(taskData)
 	now := true

@@ -44,3 +44,35 @@ export interface SysOperLogListRes {
 export async function getSysOperLogList(params: SysOperLogListReq) {
     return requestClient.get<SysOperLogListRes>('/system/oper-log/list', { params });
 }
+
+export interface SysOperLogDeleteReq {
+    operIds: number[];
+}
+
+export async function deleteSysOperLogApi(params: SysOperLogDeleteReq) {
+    return requestClient.post<SysOperLogDeleteReq>('/system/oper-log/delete', { ...params });
+}
+
+export async function cleanSysOperLogApi() {
+    return requestClient.post('/system/oper-log/clean');
+}
+
+export interface SysOperLogExportReq {
+    title?: string;
+    businessType?: string;
+    method?: string;
+    operName?: string;
+    operIp?: string;
+    status?: string;
+    start?: string;
+    end?: string;
+    page: number;
+    pageSize: number;
+}
+
+export async function getSysOperLogExportApi(params: SysOperLogExportReq) {
+    return requestClient.post<Blob>('/system/oper-log/export', { ...params }, {
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+        responseType: 'blob',
+    });
+}

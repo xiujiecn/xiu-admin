@@ -112,6 +112,15 @@ var (
 	SysJobMisfirePolicyMulty = 1
 	SysJobMisfirePolicyOnce  = 2
 )
+
+var (
+	// 任务执行日志触发方式: 1调度触发 2手动执行
+	SysJobLogTriggerCron   = 1
+	SysJobLogTriggerManual = 2
+	// 任务执行日志执行状态: 0成功 1失败
+	SysJobLogStatusSuccess = 0
+	SysJobLogStatusFailed  = 1
+)
 var (
 	// 权限码前缀 x-check-permission
 	SysCheckPermissionPrefix      = "cp"

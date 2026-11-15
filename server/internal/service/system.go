@@ -117,6 +117,13 @@ type (
 		// 查询所有的状态正常的任务列表，并进行初始注册
 		InitRegister() error
 	}
+	ISysJobLog interface {
+		List(ctx context.Context, query *model.SysJobLogListParam, pageInfo *request.PageInfo) (items []*model.SysJobLogListModel, total int, err error)
+		Delete(ctx context.Context, param *model.SysJobLogDeleteParam) (output *model.SysJobLogDeleteModel, err error)
+		Clean(ctx context.Context) error
+		ClearJobLogByDays(ctx context.Context, days int) error
+		RealWrite(ctx context.Context, data entity.SysJobLog) (err error)
+	}
 	ISysLogininfor interface {
 		Model(ctx context.Context, option ...*handler.Option) *gdb.Model
 		List(ctx context.Context, param *model.SysLogininforListParam) (items []*model.SysLogininforListModel, total int, err error)
@@ -172,6 +179,9 @@ type (
 	ISysOperLog interface {
 		GetOperLogList(ctx context.Context, query *model.SysOperLogListParam, page *request.PageInfo) (items []*model.SysOperLogListModel, total int, err error)
 		AnalysisLog(ctx context.Context) (data *model.SysOperLogAddParam, err error)
+		Delete(ctx context.Context, param *model.SysOperLogDeleteParam) (output *model.SysOperLogDeleteModel, err error)
+		Clean(ctx context.Context) error
+		Export(ctx context.Context, param *model.SysOperLogExportParam) (output *model.SysOperLogExportModel, err error)
 		ClearOperationLogByDays(ctx context.Context, days int) error
 		RealWrite(ctx context.Context, data entity.SysOperLog) (err error)
 	}
@@ -344,6 +354,7 @@ var (
 	localSysDictData      ISysDictData
 	localSysDictType      ISysDictType
 	localSysJob           ISysJob
+	localSysJobLog        ISysJobLog
 	localSysLogininfor    ISysLogininfor
 	localSysMenu          ISysMenu
 	localSysNotice        ISysNotice
@@ -447,6 +458,17 @@ func SysJob() ISysJob {
 
 func RegisterSysJob(i ISysJob) {
 	localSysJob = i
+}
+
+func SysJobLog() ISysJobLog {
+	if localSysJobLog == nil {
+		panic("implement not found for interface ISysJobLog, forgot register?")
+	}
+	return localSysJobLog
+}
+
+func RegisterSysJobLog(i ISysJobLog) {
+	localSysJobLog = i
 }
 
 func SysLogininfor() ISysLogininfor {

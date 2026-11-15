@@ -388,6 +388,29 @@ INSERT INTO `sys_job` (`job_id`, `tenant_id`, `job_name`, `job_params`, `job_gro
 COMMIT;
 
 -- ----------------------------
+-- Table structure for sys_job_log
+-- ----------------------------
+DROP TABLE IF EXISTS `sys_job_log`;
+CREATE TABLE `sys_job_log` (
+  `job_log_id`    bigint(20)    NOT NULL AUTO_INCREMENT COMMENT '日志主键',
+  `tenant_id`     varchar(20)   NOT NULL DEFAULT '000000' COMMENT '租户编号',
+  `job_id`        bigint(20)    NOT NULL DEFAULT 0 COMMENT '任务ID',
+  `job_name`      varchar(64)   DEFAULT '' COMMENT '任务名称',
+  `job_group`     varchar(64)   DEFAULT '' COMMENT '任务组名',
+  `invoke_target` varchar(255)  DEFAULT '' COMMENT '调用目标字符串',
+  `job_params`    varchar(200)  DEFAULT '' COMMENT '任务参数',
+  `trigger_type`  int(1)        DEFAULT 1 COMMENT '触发方式（1调度触发 2手动执行）',
+  `status`        int(1)        DEFAULT 0 COMMENT '执行状态（0成功 1失败）',
+  `exception`     varchar(2000) DEFAULT '' COMMENT '异常信息',
+  `start_time`    datetime      DEFAULT NULL COMMENT '开始时间',
+  `stop_time`     datetime      DEFAULT NULL COMMENT '结束时间',
+  `cost_time`     bigint(20)    DEFAULT 0 COMMENT '耗时(毫秒)',
+  PRIMARY KEY (`job_log_id`),
+  KEY `idx_sys_job_log_job` (`job_id`),
+  KEY `idx_sys_job_log_st` (`start_time`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='定时任务执行日志';
+
+-- ----------------------------
 -- Table structure for sys_logininfor
 -- ----------------------------
 DROP TABLE IF EXISTS `sys_logininfor`;
@@ -540,6 +563,10 @@ INSERT INTO `sys_menu` (`menu_id`, `menu_name`, `parent_id`, `level`, `tree`, `o
 INSERT INTO `sys_menu` (`menu_id`, `menu_name`, `parent_id`, `level`, `tree`, `order_num`, `path`, `component`, `query_param`, `is_frame`, `is_cache`, `menu_type`, `visible`, `status`, `perms`, `icon`, `created_dept`, `created_by`, `created_at`, `updated_by`, `updated_at`, `remark`) VALUES (1204, '任务状态修改', 120, 1, NULL, 4, '#', '', '', 1, 0, 'F', '0', '0', 'system:job:status', '#', 103, 1, '2025-03-26 09:09:51', NULL, NULL, '修改状态');
 INSERT INTO `sys_menu` (`menu_id`, `menu_name`, `parent_id`, `level`, `tree`, `order_num`, `path`, `component`, `query_param`, `is_frame`, `is_cache`, `menu_type`, `visible`, `status`, `perms`, `icon`, `created_dept`, `created_by`, `created_at`, `updated_by`, `updated_at`, `remark`) VALUES (1205, '任务执行一次', 120, 1, NULL, 5, '#', '', '', 1, 0, 'F', '0', '0', 'system:job:exec', '#', 103, 1, '2025-03-26 09:09:51', NULL, NULL, '执行一次');
 INSERT INTO `sys_menu` (`menu_id`, `menu_name`, `parent_id`, `level`, `tree`, `order_num`, `path`, `component`, `query_param`, `is_frame`, `is_cache`, `menu_type`, `visible`, `status`, `perms`, `icon`, `created_dept`, `created_by`, `created_at`, `updated_by`, `updated_at`, `remark`) VALUES (1206, '任务删除', 120, 1, NULL, 6, '#', '', '', 1, 0, 'F', '0', '0', 'system:job:delete', '#', 103, 1, '2025-03-26 09:09:51', NULL, NULL, '删除');
+INSERT INTO `sys_menu` (`menu_id`, `menu_name`, `parent_id`, `level`, `tree`, `order_num`, `path`, `component`, `query_param`, `is_frame`, `is_cache`, `menu_type`, `visible`, `status`, `perms`, `icon`, `created_dept`, `created_by`, `created_at`, `updated_by`, `updated_at`, `remark`) VALUES (2160, '任务日志', 108, 1, NULL, 3, 'joblog', 'system/joblog/index', '', 1, 0, 'C', '0', '0', 'system:joblog:list', 'ant-design:history-outlined', 103, 1, '2025-03-26 09:09:51', NULL, NULL, '定时任务执行日志');
+INSERT INTO `sys_menu` (`menu_id`, `menu_name`, `parent_id`, `level`, `tree`, `order_num`, `path`, `component`, `query_param`, `is_frame`, `is_cache`, `menu_type`, `visible`, `status`, `perms`, `icon`, `created_dept`, `created_by`, `created_at`, `updated_by`, `updated_at`, `remark`) VALUES (2161, '日志查询', 2160, 1, NULL, 1, '#', '', '', 1, 0, 'F', '0', '0', 'system:joblog:query', '#', 103, 1, '2025-03-26 09:09:51', NULL, NULL, '');
+INSERT INTO `sys_menu` (`menu_id`, `menu_name`, `parent_id`, `level`, `tree`, `order_num`, `path`, `component`, `query_param`, `is_frame`, `is_cache`, `menu_type`, `visible`, `status`, `perms`, `icon`, `created_dept`, `created_by`, `created_at`, `updated_by`, `updated_at`, `remark`) VALUES (2162, '日志删除', 2160, 1, NULL, 2, '#', '', '', 1, 0, 'F', '0', '0', 'system:joblog:remove', '#', 103, 1, '2025-03-26 09:09:51', NULL, NULL, '');
+INSERT INTO `sys_menu` (`menu_id`, `menu_name`, `parent_id`, `level`, `tree`, `order_num`, `path`, `component`, `query_param`, `is_frame`, `is_cache`, `menu_type`, `visible`, `status`, `perms`, `icon`, `created_dept`, `created_by`, `created_at`, `updated_by`, `updated_at`, `remark`) VALUES (2163, '日志清空', 2160, 1, NULL, 3, '#', '', '', 1, 0, 'F', '0', '0', 'system:joblog:clean', '#', 103, 1, '2025-03-26 09:09:51', NULL, NULL, '');
 INSERT INTO `sys_menu` (`menu_id`, `menu_name`, `parent_id`, `level`, `tree`, `order_num`, `path`, `component`, `query_param`, `is_frame`, `is_cache`, `menu_type`, `visible`, `status`, `perms`, `icon`, `created_dept`, `created_by`, `created_at`, `updated_by`, `updated_at`, `remark`) VALUES (1600, '文件查询', 118, 1, NULL, 1, '#', '', '', 1, 0, 'F', '0', '0', 'system:oss:query', '#', 103, 1, '2025-02-13 11:56:36', NULL, NULL, '');
 INSERT INTO `sys_menu` (`menu_id`, `menu_name`, `parent_id`, `level`, `tree`, `order_num`, `path`, `component`, `query_param`, `is_frame`, `is_cache`, `menu_type`, `visible`, `status`, `perms`, `icon`, `created_dept`, `created_by`, `created_at`, `updated_by`, `updated_at`, `remark`) VALUES (1601, '文件上传', 118, 1, NULL, 2, '#', '', '', 1, 0, 'F', '0', '0', 'system:oss:upload', '#', 103, 1, '2025-02-13 11:56:36', NULL, NULL, '');
 INSERT INTO `sys_menu` (`menu_id`, `menu_name`, `parent_id`, `level`, `tree`, `order_num`, `path`, `component`, `query_param`, `is_frame`, `is_cache`, `menu_type`, `visible`, `status`, `perms`, `icon`, `created_dept`, `created_by`, `created_at`, `updated_by`, `updated_at`, `remark`) VALUES (1602, '文件下载', 118, 1, NULL, 3, '#', '', '', 1, 0, 'F', '0', '0', 'system:oss:download', '#', 103, 1, '2025-02-13 11:56:36', NULL, NULL, '');
@@ -1314,3 +1341,4 @@ INSERT INTO `test_tree` (`id`, `tenant_id`, `parent_id`, `dept_id`, `user_id`, `
 COMMIT;
 
 SET FOREIGN_KEY_CHECKS = 1;
+

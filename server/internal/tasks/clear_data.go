@@ -11,6 +11,7 @@ import (
 
 func init() {
 	RegisterInnerTask("clear_operation_log_by_days", "ClearOperationLogByDays")
+	RegisterInnerTask("clear_job_log_by_days", "ClearJobLogByDays")
 	RegisterInnerTask("test", "Test")
 }
 
@@ -23,6 +24,13 @@ func (t Task) ClearOperationLogByDays(days string) {
 	}
 	time.Sleep(time.Second * 30)
 	g.Log().Debugf(ctx, "执行任务：完成")
+}
+
+// ClearJobLogByDays 清理超过 days 天的定时任务执行日志，返回 error 供执行日志记录失败状态
+func (t Task) ClearJobLogByDays(days string) error {
+	ctx := context.Background()
+	g.Log().Debugf(ctx, "执行任务：清理超过%v天的定时任务执行日志", days)
+	return service.SysJobLog().ClearJobLogByDays(ctx, gconv.Int(days))
 }
 
 func (t Task) Test() {

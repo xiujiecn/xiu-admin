@@ -7,7 +7,10 @@ package system
 
 import (
 	"context"
+	"fmt"
 	"strings"
+
+	"xiuadmin/internal/consts"
 	"xiuadmin/internal/dao"
 	"xiuadmin/internal/library/contexts"
 	"xiuadmin/internal/library/mcache"
@@ -16,12 +19,15 @@ import (
 	"xiuadmin/internal/model/request"
 	"xiuadmin/internal/service"
 	"xiuadmin/utility"
+	"xiuadmin/utility/convert"
+	"xiuadmin/utility/excel"
 
 	"github.com/gogf/gf/v2/encoding/gjson"
 	"github.com/gogf/gf/v2/errors/gcode"
 	"github.com/gogf/gf/v2/errors/gerror"
 	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/net/ghttp"
+	"github.com/gogf/gf/v2/os/gctx"
 	"github.com/gogf/gf/v2/os/gtime"
 	"github.com/gogf/gf/v2/util/gconv"
 )
@@ -55,6 +61,26 @@ func (s *sSysOperLog) GetOperLogList(ctx context.Context, query *model.SysOperLo
 		db = db.WhereLike(dao.SysOperLog.Columns().Method, "%"+query.Method+"%")
 	}
 
+	if query.OperName != "" {
+		db = db.WhereLike(dao.SysOperLog.Columns().OperName, "%"+strings.Trim(query.OperName, " ")+"%")
+	}
+
+	if query.OperIp != "" {
+		db = db.WhereLike(dao.SysOperLog.Columns().OperIp, "%"+strings.Trim(query.OperIp, " ")+"%")
+	}
+
+	if query.Status != "" {
+		db = db.Where(dao.SysOperLog.Columns().Status, query.Status)
+	}
+
+	if query.Start != "" {
+		db = db.WhereGTE(dao.SysOperLog.Columns().OperTime, query.Start)
+	}
+
+	if query.End != "" {
+		db = db.WhereLTE(dao.SysOperLog.Columns().OperTime, query.End)
+	}
+
 	total, err = db.Count()
 	if err != nil {
 		return nil, 0, err
@@ -68,6 +94,7 @@ func (s *sSysOperLog) GetOperLogList(ctx context.Context, query *model.SysOperLo
 	return items, total, nil
 }
 
+// AnalysisLog 组装操作日志采集数据：模块标题、业务类型、操作类别、参数脱敏与超长截断
 func (s *sSysOperLog) AnalysisLog(ctx context.Context) (data *model.SysOperLogAddParam, err error) {
 	ctxData := contexts.Get(ctx)
 	request := ghttp.RequestFromCtx(ctx)
@@ -78,14 +105,16 @@ func (s *sSysOperLog) AnalysisLog(ctx context.Context) (data *model.SysOperLogAd
 	res := gconv.Map(handlerResponse)
 	deptName := ""
 	operName := ""
-	businessType := 0
-	operatorType := 0
+	businessType := consts.OperLogBusinessOther
+	operatorType := consts.OperLogOperatorOther
 	status := 0
 	costTime := gtime.Now().Sub(gtime.New(request.EnterTime)).Milliseconds()
 	message := ""
 	if ctxData != nil && ctxData.User != nil {
 		deptName, _ = mcache.GetDeptName(ctx, ctxData.User.DeptId)
 		operName = ctxData.User.Username
+		// 已登录的操作请求标记为后台用户
+		operatorType = consts.OperLogOperatorAdmin
 	}
 	jsonResult := ""
 	var code gcode.Code = gcode.CodeOK
@@ -96,36 +125,26 @@ func (s *sSysOperLog) AnalysisLog(ctx context.Context) (data *model.SysOperLogAd
 			"code":    code,
 			"message": erro.Error(),
 		}).String()
+		message = truncateOperLogText(message)
 	} else {
 		status = 0
 		if b, err := gjson.Encode(res); err == nil {
-			if len(b) > 1024 {
-				jsonResult = "数据过大，未记录"
-			} else {
-				jsonResult = string(b)
-			}
+			jsonResult = truncateOperLogText(string(b))
 		}
 	}
-	if strings.Contains(path, "/add") {
-		businessType = 1
-	}
-	if strings.Contains(path, "/edit") {
-		businessType = 2
-	}
-	if strings.Contains(path, "/delete") {
-		businessType = 3
-	}
+	// 业务类型按路径后缀精确匹配，避免 /edit-status 等被误判
+	businessType = consts.GetOperLogBusinessType(path)
+	// 模块标题按路径前缀推导，兜底取模块段，保证不为空
+	title := consts.GetOperLogTitle(path)
 	url := request.URL.String()
 	if len(url) > 100 {
 		url = url[:100] + "..."
 	}
-	operParam := gconv.String(param)
-	if len(operParam) > 1024 {
-		operParam = "数据过大，未记录"
-	}
+	operParam := maskSensitiveParams(param)
+	operParam = truncateOperLogText(operParam)
 	data = &model.SysOperLogAddParam{
 		TenantId:      contexts.GetTenantId(ctx),
-		Title:         "",
+		Title:         title,
 		BusinessType:  businessType,
 		Method:        request.URL.Path,
 		RequestMethod: request.Method,
@@ -145,13 +164,86 @@ func (s *sSysOperLog) AnalysisLog(ctx context.Context) (data *model.SysOperLogAd
 	return data, nil
 }
 
+// maskSensitiveParams 参数脱敏：命中敏感字段（password/token 等）的值替换为 ******
+func maskSensitiveParams(param map[string]interface{}) string {
+	if len(param) > 0 {
+		masked := make(map[string]interface{}, len(param))
+		for k, v := range param {
+			if consts.IsSensitiveKey(k) {
+				masked[k] = "******"
+			} else {
+				masked[k] = v
+			}
+		}
+		return gconv.String(masked)
+	}
+	return ""
+}
+
+// truncateOperLogText 超长内容截断保留前缀，而非整体丢弃
+func truncateOperLogText(text string) string {
+	if len(text) <= consts.OperLogTruncateLen {
+		return text
+	}
+	return text[:consts.OperLogTruncateLen] + consts.OperLogTruncateSuffix
+}
+
+func (s *sSysOperLog) Delete(ctx context.Context, param *model.SysOperLogDeleteParam) (output *model.SysOperLogDeleteModel, err error) {
+	tenantId := contexts.GetTenantId(ctx)
+	_, err = dao.SysOperLog.Ctx(ctx).
+		Where(dao.SysOperLog.Columns().TenantId, tenantId).
+		WhereIn(dao.SysOperLog.Columns().OperId, param.OperIds).
+		Delete()
+	if err != nil {
+		return nil, err
+	}
+	return &model.SysOperLogDeleteModel{OperIds: param.OperIds}, nil
+}
+
+func (s *sSysOperLog) Clean(ctx context.Context) error {
+	tenantId := contexts.GetTenantId(ctx)
+	_, err := dao.SysOperLog.Ctx(ctx).Where(dao.SysOperLog.Columns().TenantId, tenantId).Delete()
+	return err
+}
+
+func (s *sSysOperLog) Export(ctx context.Context, param *model.SysOperLogExportParam) (output *model.SysOperLogExportModel, err error) {
+	if param.Page == 0 {
+		param.Page = 1
+	}
+	if param.PageSize == 0 || param.PageSize > consts.OperLogExportMaxRows {
+		param.PageSize = consts.OperLogExportMaxRows
+	}
+	items, total, err := s.GetOperLogList(ctx, param.SysOperLogListParam, &request.PageInfo{Page: param.Page, PageSize: param.PageSize})
+	if err != nil {
+		return
+	}
+
+	// 字段的排序是依据tags的字段顺序
+	tags, err := convert.GetEntityDescTags(model.SysOperLogExportModel{})
+	if err != nil {
+		return
+	}
+
+	var (
+		fileName  = "操作日志列表-" + gctx.CtxId(ctx)
+		sheetName = fmt.Sprintf("索引条件共%v行,当前导出第%v页,本页共%v行", total, param.Page, len(items))
+		exports   []model.SysOperLogExportModel
+	)
+	if err = gconv.Scan(items, &exports); err != nil {
+		return
+	}
+	err = excel.ExportByStructs(ctx, tags, exports, fileName, sheetName)
+	output = &model.SysOperLogExportModel{}
+	return
+}
+
 func (s *sSysOperLog) ClearOperationLogByDays(ctx context.Context, days int) error {
 	_, err := dao.SysOperLog.Ctx(ctx).Delete("to_days(now())-to_days(`oper_time`) > ?", days+1)
 	return err
 }
 
 func (s *sSysOperLog) RealWrite(ctx context.Context, data entity.SysOperLog) (err error) {
-	_, err = dao.SysOperLog.Ctx(ctx).Data(data).Save()
+	_, err = dao.SysOperLog.Ctx(ctx).Data(data).Insert()
 	if err != nil {
 		g.Log().Error(ctx, "sSysOperLog.RealWrite error:%v,data:%+v", err, data)
 	}

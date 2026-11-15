@@ -12,19 +12,30 @@ import (
 	"time"
 
 	"github.com/gogf/gf/v2/frame/g"
+	"github.com/gogf/gf/v2/os/gtime"
 	"github.com/gogf/gf/v2/util/gconv"
 	"github.com/pkg/errors"
 	"github.com/robfig/cron/v3"
 	"go.opentelemetry.io/otel"
+
+	"xiuadmin/internal/consts"
+	"xiuadmin/internal/model/entity"
+	"xiuadmin/internal/service"
 )
 
 // Task 任务结构体 内置任务
 type Task struct {
-	ID         string        //任务ID
-	TaskType   string        //任务类型
-	MethodName string        //方法名
-	Params     []interface{} //参数
-	Explain    string        //任务描述
+	ID           string        //任务ID
+	TaskType     string        //任务类型
+	MethodName   string        //方法名
+	Params       []interface{} //参数
+	Explain      string        //任务描述
+	TenantId     string        //租户编号（取任务快照，供执行日志归租）
+	JobId        int64         //任务ID（sys_job 主键，为 0 表示非 sys_job 管理的任务，不记执行日志）
+	JobGroup     string        //任务分组
+	InvokeTarget string        //调用目标字符串
+	JobParams    string        //任务原始参数
+	TriggerType  int           //触发方式（1调度触发 2手动执行）
 }
 
 type TaskOptions struct {
@@ -252,16 +263,57 @@ func (tk *Tasks) process(ctx context.Context, t *taskInfo) (err error) {
 		return err
 	}
 	g.Log().Debug(ctx, "Tasks.process task", taskRun)
-	err = CallMethod(ctx, &taskRun)
-	if err != nil {
-		fmt.Println("CallMethod err:", err.Error())
-		return err
+
+	start := gtime.Now()
+	execErr := CallMethod(ctx, &taskRun)
+	stop := gtime.Now()
+	// 记录执行日志（写失败仅记文件日志，不影响任务本身）
+	tk.writeJobLog(ctx, &taskRun, start, stop, execErr)
+	if execErr != nil {
+		return execErr
 	}
 	g.Log().Debug(ctx, "Tasks.process end. task", taskRun)
 	return
 }
 
+// writeJobLog 落库定时任务执行日志；租户归属取任务快照，非 sys_job 管理的任务（JobId=0）不记录
+func (tk *Tasks) writeJobLog(ctx context.Context, task *Task, start, stop *gtime.Time, execErr error) {
+	if task.JobId == 0 {
+		return
+	}
+	status := consts.SysJobLogStatusSuccess
+	exception := ""
+	if execErr != nil {
+		status = consts.SysJobLogStatusFailed
+		exception = execErr.Error()
+		if len(exception) > 2000 {
+			exception = exception[:2000]
+		}
+	}
+	logEntity := entity.SysJobLog{
+		TenantId:     task.TenantId,
+		JobId:        task.JobId,
+		JobName:      task.Explain,
+		JobGroup:     task.JobGroup,
+		InvokeTarget: task.InvokeTarget,
+		JobParams:    task.JobParams,
+		TriggerType:  task.TriggerType,
+		Status:       status,
+		Exception:    exception,
+		StartTime:    start,
+		StopTime:     stop,
+		CostTime:     int64(stop.Sub(start).Milliseconds()),
+	}
+	if err := service.SysJobLog().RealWrite(ctx, logEntity); err != nil {
+		g.Log().Errorf(ctx, "Tasks.writeJobLog error: %v", err)
+	}
+}
+
+// errorType 用于识别任务方法的 error 返回值
+var errorType = reflect.TypeOf((*error)(nil)).Elem()
+
 // CallMethod 调用任务的实际方法
+// 捕获任务方法内 panic；若方法声明了 error 类型返回值且非 nil，作为任务业务错误返回
 func CallMethod(ctx context.Context, task *Task) (err error) {
 	// 获取TaskModel的反射值
 	taskValue := reflect.ValueOf(task)
@@ -277,9 +329,13 @@ func CallMethod(ctx context.Context, task *Task) (err error) {
 	// 查找并执行方法
 	method := taskValue.MethodByName(task.MethodName)
 	if method.IsValid() {
+		defer func() {
+			if e := recover(); e != nil {
+				err = errors.Errorf("任务执行panic: %v", e)
+			}
+		}()
 		if method.Type().NumIn() == 0 {
-			method.Call(nil)
-			return
+			return checkTaskMethodResults(method.Call(nil))
 		} else if method.Type().NumIn() != len(args) {
 			err = errors.New("incorrect number of parameters")
 			return
@@ -320,15 +376,27 @@ func CallMethod(ctx context.Context, task *Task) (err error) {
 			}
 		}
 		if len(task.Params) > 0 {
-			method.Call(args)
-		} else {
-			method.Call(nil)
+			return checkTaskMethodResults(method.Call(args))
 		}
+		return checkTaskMethodResults(method.Call(nil))
 	} else {
 		errInfo := fmt.Sprintf("Method not found: %s", task.MethodName)
 		err = errors.New(errInfo)
 	}
 	return
+}
+
+// checkTaskMethodResults 检查任务方法返回值，error 类型返回值非 nil 视为任务执行失败
+func checkTaskMethodResults(results []reflect.Value) (err error) {
+	for _, r := range results {
+		if !r.IsValid() || !r.Type().Implements(errorType) {
+			continue
+		}
+		if e, ok := r.Interface().(error); ok && e != nil {
+			return e
+		}
+	}
+	return nil
 }
 
 // UnmarshalTask 解析TaskJob，使用自定义JSON解析来处理类型问题

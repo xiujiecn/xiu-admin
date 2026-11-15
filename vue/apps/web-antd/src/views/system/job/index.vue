@@ -13,6 +13,7 @@ import type { VxeTableGridOptions, VxeGridListeners } from '#/adapter/vxe-table'
 import type { SysJob } from '#/api/system/job'
 
 import { h, ref } from 'vue';
+import { useRouter } from 'vue-router';
 import { getVxePopupContainer } from '@vben/utils';
 
 import { Page, useVbenDrawer } from '@vben/common-ui';
@@ -24,6 +25,7 @@ import { useVbenVxeGrid } from '#/adapter/vxe-table';
 import { getSysJobListApi, deleteSysJobApi, updateStatusApi, execOnceApi } from '#/api/system/job';
 import { AccessControl, useAccess } from '@vben/access';
 const { hasAccessByCodes } = useAccess();
+const router = useRouter();
 import viewDrawer from './view-drawer.vue';
 import editDrawer from './edit-drawer.vue';
 import {
@@ -100,7 +102,7 @@ const gridOptions: VxeTableGridOptions<SysJob> = {
       title: '状态',
       width: 100,
     },
-    { title: '操作', width: 200, slots: { default: 'action' } }
+    { title: '操作', width: 260, slots: { default: 'action' } }
   ],
   exportConfig: {},
   height: 'auto',
@@ -207,6 +209,11 @@ async function handleExecOnce(row: SysJob) {
   message.success('执行成功');
 }
 
+// 跳转任务执行日志页面（日志管理目录下）
+function handleJobLog(row: SysJob) {
+  router.push({ path: '/system/log/joblog', query: { jobId: row.jobId } });
+}
+
 
 </script>
 
@@ -225,6 +232,7 @@ async function handleExecOnce(row: SysJob) {
       <template #action="{ row }">
         <div class="flex items-center">
           <Button class="mr-2 border-none p-0" :block="false" type="link" @click="handlePreview(row)" v-access:code="'cpm:system:job:view'">查看</Button>
+          <Button class="mr-2 border-none p-0" :block="false" type="link" @click="handleJobLog(row)" v-access:code="'cpm:system:joblog:list'">日志</Button>
           <Button class="mr-2 border-none p-0" :block="false" type="link" @click="handleUpdate(row)" v-access:code="'cpm:system:job:update'">编辑</Button>
           <AccessControl :codes="['cpm:system:job:exec']" type="code">
             <Popconfirm :get-popup-container="getVxePopupContainer" placement="left" title="确定执行吗？"

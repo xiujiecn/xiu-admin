@@ -25,6 +25,7 @@ server:
   serverRoot:          "resource/public"                   # 静态文件服务的目录根路径，配置时自动开启静态文件服务。默认关闭
   searchPaths:         ["/resource/public"] # 提供静态文件服务时额外的文件搜索路径，当根路径找不到时则按照顺序在搜索目录查找。默认关闭
   fileServerEnabled:   true
+  enabledDBOperationLog: true # 是否开启操作日志入库采集
   # 文件上传配置
   maxHeaderBytes:    "20KB"
   clientMaxBodySize: "200MB"
