@@ -17,7 +17,7 @@ type SysPost struct {
 	PostCategory string      `json:"postCategory" orm:"post_category" description:"岗位类别编码"`
 	PostName     string      `json:"postName"     orm:"post_name"     description:"岗位名称"`
 	PostSort     int         `json:"postSort"     orm:"post_sort"     description:"显示顺序"`
-	Status       string      `json:"status"       orm:"status"        description:"状态（0正常 1停用）"`
+	Status       string      `json:"status"       orm:"status"        description:"状态（1正常 0停用）"`
 	CreatedDept  int64       `json:"createdDept"  orm:"created_dept"  description:"创建部门"`
 	CreatedBy    int64       `json:"createdBy"    orm:"created_by"    description:"创建者"`
 	CreatedAt    *gtime.Time `json:"createdAt"    orm:"created_at"    description:"创建时间"`

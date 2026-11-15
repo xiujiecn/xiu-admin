@@ -1,28 +1,27 @@
 
 <script lang="ts" setup>
-import { h } from 'vue';
 import type { VbenFormProps } from '#/adapter/form';
 import type { VxeTableGridOptions } from '#/adapter/vxe-table';
 import type { SysOperLog } from '#/api/system/oper-log';
 import { Page, useVbenDrawer } from '@vben/common-ui';
-import { AccessControl, useAccess } from '@vben/access';
-const { hasAccessByCodes } = useAccess();
+import { AccessControl } from '@vben/access';
+import { getVxePopupContainer } from '@vben/utils';
 
-import { Button, message,Tag  } from 'ant-design-vue';
+import { Button, message, Modal, Popconfirm, Tag } from 'ant-design-vue';
 
 import { useVbenVxeGrid } from '#/adapter/vxe-table';
-import { getSysOperLogList } from '#/api/system/oper-log';
+import {
+  cleanSysOperLogApi,
+  deleteSysOperLogApi,
+  getSysOperLogExportApi,
+  getSysOperLogList,
+} from '#/api/system/oper-log';
+import { commonDownloadExcel } from '#/utils/file/download';
+import { getDictOptions } from '#/utils/dict';
+import { DictEnum } from '@vben/constants';
+import { renderDict } from '#/utils/render';
 
 import viewDrawer from './view-drawer.vue';
-
-interface RowType {
-  category: string;
-  color: string;
-  id: string;
-  price: string;
-  productName: string;
-  releaseDate: string;
-}
 
 const formOptions: VbenFormProps = {
   // 默认展开
@@ -31,30 +30,47 @@ const formOptions: VbenFormProps = {
   schema: [
     {
       component: 'Input',
-      fieldName: 'operIp',
-      label: '操作地址',
-    },
-    {
-      component: 'Input',
-      fieldName: 'businessType',
+      fieldName: 'title',
       label: '系统模块',
     },
     {
-      component: 'Input',
-      fieldName: 'createdBy',
-      label: '创建者',
+      component: 'Select',
+      componentProps: {
+        allowClear: true,
+        options: getDictOptions(DictEnum.SYS_OPER_TYPE),
+        placeholder: '请选择',
+      },
+      fieldName: 'businessType',
+      label: '业务类型',
     },
-
-
+    {
+      component: 'Input',
+      fieldName: 'operName',
+      label: '操作人员',
+    },
+    {
+      component: 'Input',
+      fieldName: 'operIp',
+      label: 'IP地址',
+    },
+    {
+      component: 'Select',
+      componentProps: {
+        allowClear: true,
+        options: getDictOptions(DictEnum.SYS_COMMON_STATUS),
+        placeholder: '请选择',
+      },
+      fieldName: 'status',
+      label: '操作状态',
+    },
     {
       component: 'RangePicker',
-      componentProps:{
-        format:"YYYY-MM-DD",
-        valueFormat:"YYYY-MM-DD",
+      componentProps: {
+        format: 'YYYY-MM-DD',
+        valueFormat: 'YYYY-MM-DD',
       },
-      // defaultValue: [dayjs().subtract(7, 'days'), dayjs()],
-      fieldName: 'createdAt',
-      label: '创建时间',
+      fieldName: 'date',
+      label: '操作时间',
     },
   ],
   // 控制表单是否显示折叠按钮
@@ -65,31 +81,43 @@ const formOptions: VbenFormProps = {
   submitOnEnter: false,
 };
 
-const gridOptions: VxeTableGridOptions<RowType> = {
+const gridOptions: VxeTableGridOptions<SysOperLog> = {
   checkboxConfig: {
     highlight: true,
   },
   columns: [
     { type: 'checkbox', width: 40 },
     { field: 'operId', title: 'ID' },
-    { field: 'businessType', title: '业务类型', slots: { default: 'businessType' } },
+    { field: 'title', title: '系统模块' },
+    {
+      field: 'businessType',
+      title: '业务类型',
+      slots: {
+        default: ({ row }) => {
+          let found = renderDict(row.businessType, DictEnum.SYS_OPER_TYPE);
+          if (found) {
+            return found;
+          }
+          return '其他';
+        },
+      },
+    },
     { field: 'method', title: '操作' },
     { field: 'operName', title: '操作人员' },
+    { field: 'deptName', title: '部门名称' },
     { field: 'operIp', title: 'IP地址' },
     { field: 'operLocation', title: 'IP信息' },
     { field: 'status', title: '操作状态', slots: { default: 'status' } },
     { field: 'operTime', title: '操作时间' },
     { field: 'costTime', title: '操作耗时', slots: { default: 'costTime' } },
-    { title: '操作', width: 50, slots: { default: 'action' } }
+    { title: '操作', width: 100, slots: { default: 'action' } },
   ],
-  exportConfig: {},
   height: 'auto',
   keepSource: true,
   pagerConfig: {},
   proxyConfig: {
     ajax: {
       query: async ({ page }, formValues) => {
-        // message.success(`Query params: ${JSON.stringify(formValues)}`);
         return await getSysOperLogList({
           page: page.currentPage,
           pageSize: page.pageSize,
@@ -100,7 +128,6 @@ const gridOptions: VxeTableGridOptions<RowType> = {
   },
   toolbarConfig: {
     custom: true,
-    export: true,
     refresh: true,
     resizable: true,
     search: true,
@@ -108,7 +135,7 @@ const gridOptions: VxeTableGridOptions<RowType> = {
   },
 };
 
-const [Grid] = useVbenVxeGrid({
+const [Grid, gridApi] = useVbenVxeGrid({
   formOptions,
   gridOptions,
 });
@@ -122,17 +149,60 @@ function handlePreview(record: SysOperLog) {
   drawerApi.open();
 }
 
+async function handleRefresh() {
+  await gridApi.query();
+}
 
+async function handleDelete(row: SysOperLog) {
+  await deleteSysOperLogApi({ operIds: [row.operId] });
+  message.success('删除成功');
+  await handleRefresh();
+}
+
+function handleMultiDelete() {
+  const rows = gridApi.grid.getCheckboxRecords();
+  const ids = rows.map((row: SysOperLog) => row.operId);
+  Modal.confirm({
+    title: '提示',
+    okType: 'danger',
+    content: `确认删除选中的${ids.length}条记录吗？`,
+    onOk: async () => {
+      await deleteSysOperLogApi({ operIds: ids });
+      message.success('删除成功');
+      await handleRefresh();
+    },
+  });
+}
+
+async function handleClean() {
+  await cleanSysOperLogApi();
+  message.success('清空成功');
+  await handleRefresh();
+}
+
+async function handleExport() {
+  const formValues = gridApi.formApi.form.values;
+  commonDownloadExcel(getSysOperLogExportApi, '操作日志列表', {
+    ...formValues,
+    page: 1,
+    pageSize: 10000,
+  });
+}
 </script>
 
 <template>
   <Page auto-content-height>
     <Grid table-title="操作日志列表">
-      <template #businessType="{ row }">
-        {{  row.businessType == 1 ? '新增' : row.businessType == 2 ? '修改' : row.businessType == 3 ? '删除' : '其他' }}
+      <template #toolbar-tools>
+        <Button class="mr-2 flex items-center" type="primary" danger @click="handleClean" v-access:code="'cpm:monitor:operlog:remove'">清空</Button>
+        <Button class="mr-2 flex items-center" type="primary" danger @click="handleMultiDelete" v-access:code="'cpm:monitor:operlog:remove'">删除</Button>
+        <Button class="mr-2 flex items-center" type="primary" @click="handleExport" v-access:code="'cpm:monitor:operlog:export'">导出</Button>
       </template>
+
       <template #status="{ row }">
-        <Tag :color="row.status == 0 ? 'green' : 'red'">{{ row.status == 0 ? '正常' : '关闭' }}</Tag>
+        <Tag :color="row.status == 0 ? 'green' : 'red'">
+          {{ row.status == 0 ? '正常' : '异常' }}
+        </Tag>
       </template>
       <template #costTime="{ row }">
         {{ row.costTime }} ms
@@ -140,6 +210,12 @@ function handlePreview(record: SysOperLog) {
       <template #action="{ row }">
         <div class="flex items-center">
           <Button class="mr-2 border-none p-0" :block="false" type="link" @click="handlePreview(row)" v-access:code="'cpm:monitor:operlog:query'">查看</Button>
+          <AccessControl :codes="['cpm:monitor:operlog:remove']" type="code">
+            <Popconfirm :get-popup-container="getVxePopupContainer" placement="left" title="确定删除吗？"
+              @confirm="handleDelete(row)">
+              <Button class="mr-2 border-none p-0" :block="false" type="link" danger>删除</Button>
+            </Popconfirm>
+          </AccessControl>
         </div>
       </template>
     </Grid>

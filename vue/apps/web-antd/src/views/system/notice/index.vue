@@ -232,7 +232,7 @@ onMounted(async() => {
           @click="handleMultiDelete" v-access:code="'cpm:system:notice:remove'">删除</Button>
       </template>
       <template #status="{ row }">
-        <Tag :color="row.status == '0' ? 'green' : 'red'">{{ row.status == '0' ? '正常' : '关闭' }}</Tag>
+        <Tag :color="row.status == '1' ? 'green' : 'red'">{{ row.status == '1' ? '正常' : '关闭' }}</Tag>
       </template>
       <template #action="{ row }">
         <div class="flex items-center">

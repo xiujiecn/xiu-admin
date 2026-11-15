@@ -32,7 +32,7 @@ type SysDeptColumns struct {
 	Leader       string // 负责人
 	Phone        string // 联系电话
 	Email        string // 邮箱
-	Status       string // 部门状态（0正常 1停用）
+	Status       string // 部门状态（1正常 0停用）
 	CreatedDept  string // 创建部门
 	CreatedBy    string // 创建者
 	CreatedAt    string // 创建时间

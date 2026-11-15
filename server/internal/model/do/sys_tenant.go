@@ -28,7 +28,7 @@ type SysTenant struct {
 	AdminUserId     any         // 管理员用户ID
 	ExpireTime      *gtime.Time // 过期时间
 	AccountCount    any         // 用户数量（-1不限制）
-	Status          any         // 租户状态（0正常 1停用）
+	Status          any         // 租户状态（1正常 0停用）
 	CreatedDept     any         // 创建部门
 	CreatedBy       any         // 创建者
 	CreatedAt       *gtime.Time // 创建时间

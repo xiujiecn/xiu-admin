@@ -252,8 +252,8 @@ const [Modal, modalApi] = useVbenModal({ onConfirm: onConfirm ,
       <div class="table-wrapper">
         <Grid table-title="用户列表">
           <template #status="{ row }">
-            <Tag :color="row.status === '0' ? 'green' : 'red'">
-              {{ row.status === '0' ? '正常' : '停用' }}
+            <Tag :color="row.status === '1' ? 'green' : 'red'">
+              {{ row.status === '1' ? '正常' : '停用' }}
             </Tag>
           </template>
           <template #action="{ row }">

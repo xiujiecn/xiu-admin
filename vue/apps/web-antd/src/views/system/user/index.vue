@@ -77,11 +77,11 @@ const formOptions: VbenFormProps = {
         options: [
           {
             label: '正常',
-            value: '0',
+            value: '1',
           },
           {
             label: '停用',
-            value: '1',
+            value: '0',
           },
         ],
         placeholder: '请选择',
@@ -249,7 +249,7 @@ async function handleStatusChange(row: SysUserListData) {
             @click="handleMultiDelete" v-access:code="'cpm:system:user:remove'">删除</Button>
         </template>
         <template #open="{ row }">
-          <Switch v-model:checked="row.status" :checkedValue="'0'" :unCheckedValue="'1'"
+          <Switch v-model:checked="row.status" :checkedValue="'1'" :unCheckedValue="'0'"
             @change="handleStatusChange(row)" :disabled="!hasAccessByCodes(['cpm:system:user:edit'])" />
         </template>
         <template #action="{ row }">

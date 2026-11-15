@@ -37,7 +37,7 @@ type SysTenantColumns struct {
 	AdminUserId     string // 管理员用户ID
 	ExpireTime      string // 过期时间
 	AccountCount    string // 用户数量（-1不限制）
-	Status          string // 租户状态（0正常 1停用）
+	Status          string // 租户状态（1正常 0停用）
 	CreatedDept     string // 创建部门
 	CreatedBy       string // 创建者
 	CreatedAt       string // 创建时间

@@ -26,7 +26,7 @@ type SysTenant struct {
 	AdminUserId     int64       `json:"adminUserId"     orm:"admin_user_id"     description:"管理员用户ID"`
 	ExpireTime      *gtime.Time `json:"expireTime"      orm:"expire_time"       description:"过期时间"`
 	AccountCount    int         `json:"accountCount"    orm:"account_count"     description:"用户数量（-1不限制）"`
-	Status          string      `json:"status"          orm:"status"            description:"租户状态（0正常 1停用）"`
+	Status          string      `json:"status"          orm:"status"            description:"租户状态（1正常 0停用）"`
 	CreatedDept     int64       `json:"createdDept"     orm:"created_dept"      description:"创建部门"`
 	CreatedBy       int64       `json:"createdBy"       orm:"created_by"        description:"创建者"`
 	CreatedAt       *gtime.Time `json:"createdAt"       orm:"created_at"        description:"创建时间"`

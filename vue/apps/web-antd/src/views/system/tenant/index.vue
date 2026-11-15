@@ -189,7 +189,7 @@ async function handleStatusChange(row: SysTenantListData) {
       </template>
       <template #status="{ row }">
         <Switch
-          v-model:checked="row.status" :checkedValue="'0'" :unCheckedValue="'1'" :disabled="row.id === 1 || !hasAccessByCodes(['cpm:system:tenant:edit'])"
+          v-model:checked="row.status" :checkedValue="'1'" :unCheckedValue="'0'" :disabled="row.id === 1 || !hasAccessByCodes(['cpm:system:tenant:edit'])"
           @change="handleStatusChange(row)"
         />
       </template>

@@ -29,7 +29,7 @@ type SysClientColumns struct {
 	DeviceType    string // 设备类型
 	ActiveTimeout string // token活跃超时时间
 	Timeout       string // token固定超时
-	Status        string // 状态（0正常 1停用）
+	Status        string // 状态（1正常 0停用）
 	CreatedDept   string // 创建部门
 	CreatedBy     string // 创建者
 	CreatedAt     string // 创建时间

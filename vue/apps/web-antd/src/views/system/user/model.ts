@@ -95,7 +95,7 @@ export const drawerSchema: VbenFormSchema[] =  [
       options: getDictOptions(DictEnum.SYS_NORMAL_DISABLE),
       optionType: 'button',
     },
-    defaultValue: '0',
+    defaultValue: '1',
     fieldName: 'status',
     formItemClass: 'col-span-2 lg:col-span-1',
     label: '状态',

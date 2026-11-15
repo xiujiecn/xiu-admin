@@ -152,7 +152,7 @@
       </template>
       <template #status="{ row }">
         <Switch
-          v-model:checked="row.status" :checkedValue="'0'" :unCheckedValue="'1'"
+          v-model:checked="row.status" :checkedValue="'1'" :unCheckedValue="'0'"
           @change="handleStatusChange(row)"
            :disabled="!hasAccessByCodes(['cpm:gen:testCategory:status'])"
         />

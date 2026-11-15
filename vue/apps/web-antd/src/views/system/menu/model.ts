@@ -191,7 +191,7 @@ export const drawerSchema: VbenFormSchema[] = [
         options: getDictOptions(DictEnum.SYS_SHOW_HIDE),
         optionType: 'button',
       },
-      defaultValue: '0',
+      defaultValue: '1',
       dependencies: {
         // 类型不为按钮时显示
         show: (values) => values.menuType !== 'F',
@@ -208,7 +208,7 @@ export const drawerSchema: VbenFormSchema[] = [
         options: getDictOptions(DictEnum.SYS_NORMAL_DISABLE),
         optionType: 'button',
       },
-      defaultValue: '0',
+      defaultValue: '1',
       dependencies: {
         // 类型不为按钮时显示
         show: (values) => values.menuType !== 'F',

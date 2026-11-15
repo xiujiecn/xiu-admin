@@ -167,7 +167,7 @@ async function handleStatusChange(row: SysTenantPackageListData) {
       </template>
       <template #status="{ row }">
         <Switch
-          v-model:checked="row.status" :checkedValue="'0'" :unCheckedValue="'1'" :disabled="!hasAccessByCodes(['cpm:system:tenantPackage:edit'])"
+          v-model:checked="row.status" :checkedValue="'1'" :unCheckedValue="'0'" :disabled="!hasAccessByCodes(['cpm:system:tenantPackage:edit'])"
           @change="handleStatusChange(row)"
         />
       </template>

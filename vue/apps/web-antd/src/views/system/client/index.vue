@@ -188,7 +188,7 @@ async function handleStatusChange(row: SysClient) {
         <!-- pc不允许禁用 禁用了直接登录不了 应该设置disabled -->
         <!-- 登录提示: 认证权限类型已禁用 -->
         <Switch
-          v-model:checked="row.status" :checkedValue="'0'" :unCheckedValue="'1'" :disabled="row.id === 1 || !hasAccessByCodes(['cpm:system:client:edit'])"
+          v-model:checked="row.status" :checkedValue="'1'" :unCheckedValue="'0'" :disabled="row.id === 1 || !hasAccessByCodes(['cpm:system:client:edit'])"
           @change="handleStatusChange(row)"
         />
       </template>

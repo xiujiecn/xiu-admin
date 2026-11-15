@@ -160,7 +160,7 @@ func (l *sSysTenant) Add(ctx context.Context, param *model.SysTenantAddParam) (o
 		dataRoleInsert.RoleName = "租户管理员"
 		dataRoleInsert.RoleKey = "tenantAdmin"
 		dataRoleInsert.RoleSort = 1
-		dataRoleInsert.Status = "0"
+		dataRoleInsert.Status = "1"
 		dataRoleInsert.DataScope = consts.SysRoleDataScopeAll
 		dataRoleInsert.MenuCheckStrictly = 0
 		dataRoleInsert.DeptCheckStrictly = 0

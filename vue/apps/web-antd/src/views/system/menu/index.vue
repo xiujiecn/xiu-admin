@@ -56,11 +56,11 @@ const formOptions: VbenFormProps = {
         options: [
           {
             label: '正常',
-            value: '0',
+            value: '1',
           },
           {
             label: '停用',
-            value: '1',
+            value: '0',
           },
         ],
         placeholder: '请选择',
@@ -187,7 +187,7 @@ async function handleDelete(row: SysMenuListData) {
         <IconifyIcon :icon="row.icon" />
       </template>
       <template #status="{ row }">
-        <Tag :color="row.status == '0' ? 'green' : 'red'">{{ row.status == '0' ? '正常' : '停用' }}</Tag>
+        <Tag :color="row.status == '1' ? 'green' : 'red'">{{ row.status == '1' ? '正常' : '停用' }}</Tag>
       </template>
       <template #action="{ row }">
         <div class="flex items-center">

@@ -146,7 +146,7 @@ const [BasicDrawer, drawerApi] = useVbenDrawer({
       await formApi.setValues({
         deptType: '0',
         orderNum: 0,
-        status: '0',
+        status: '1',
       });
       await setLeaderOptions();
     }

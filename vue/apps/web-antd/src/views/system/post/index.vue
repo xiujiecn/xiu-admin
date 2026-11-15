@@ -65,11 +65,11 @@ const formOptions: VbenFormProps = {
         options: [
           {
             label: '正常',
-            value: '0',
+            value: '1',
           },
           {
             label: '停用',
-            value: '1',
+            value: '0',
           },
         ],
         placeholder: '请选择',
@@ -241,10 +241,10 @@ function handleStatusChange(row: SysPostListData) {
         <Button class="mr-2 flex items-center "  :icon="h(MdiExport)" @click="handleExport" v-access:code="'cpm:system:post:export'">导出</Button>
       </template>
       <template #open="{ row }">
-        <Switch v-model:checked="row.status" :checkedValue="'0'" :unCheckedValue="'1'"  @change="handleStatusChange(row)" />
+        <Switch v-model:checked="row.status" :checkedValue="'1'" :unCheckedValue="'0'"  @change="handleStatusChange(row)" />
       </template>
       <template #status="{ row }">
-        <Tag :color="row.status == '0' ? 'green' : 'red'">{{ row.status == '0' ? '正常' : '停用' }}</Tag>
+        <Tag :color="row.status == '1' ? 'green' : 'red'">{{ row.status == '1' ? '正常' : '停用' }}</Tag>
       </template>
       <template #action="{ row }">
         <div class="flex items-center">

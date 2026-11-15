@@ -40,7 +40,7 @@ export const drawerSchema: VbenFormSchema[] = [
       options: getDictOptions(DictEnum.SYS_NOTICE_STATUS),
       optionType: 'button',
     },
-    defaultValue: '0',
+    defaultValue: '1',
     fieldName: 'status',
     label: '公告状态',
     rules: 'required',
@@ -130,7 +130,7 @@ export const viewSchema: DescItem[] = [
   { field: 'noticeTitle', label: '公告标题' },
   { field: 'noticeType', label: '公告类型', render: (val) => val == 1 ? '通知' : '公告' },
   { field: 'noticeContent', label: '公告内容' },
-  { field: 'status', label: '公告状态', render: (val) => val == 0 ? '正常' : '停用' },
+  { field: 'status', label: '公告状态', render: (val) => val == 1 ? '正常' : '停用' },
     {
     field: 'noticeRange',
     label: '公告通知范围',

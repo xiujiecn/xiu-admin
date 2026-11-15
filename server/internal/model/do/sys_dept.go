@@ -23,7 +23,7 @@ type SysDept struct {
 	Leader       any         // 负责人
 	Phone        any         // 联系电话
 	Email        any         // 邮箱
-	Status       any         // 部门状态（0正常 1停用）
+	Status       any         // 部门状态（1正常 0停用）
 	CreatedDept  any         // 创建部门
 	CreatedBy    any         // 创建者
 	CreatedAt    *gtime.Time // 创建时间

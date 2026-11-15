@@ -18,7 +18,7 @@ type SysClient struct {
 	DeviceType    string      `json:"deviceType"    orm:"device_type"    description:"设备类型"`
 	ActiveTimeout int         `json:"activeTimeout" orm:"active_timeout" description:"token活跃超时时间"`
 	Timeout       int         `json:"timeout"       orm:"timeout"        description:"token固定超时"`
-	Status        string      `json:"status"        orm:"status"         description:"状态（0正常 1停用）"`
+	Status        string      `json:"status"        orm:"status"         description:"状态（1正常 0停用）"`
 	CreatedDept   int64       `json:"createdDept"   orm:"created_dept"   description:"创建部门"`
 	CreatedBy     int64       `json:"createdBy"     orm:"created_by"     description:"创建者"`
 	CreatedAt     *gtime.Time `json:"createdAt"     orm:"created_at"     description:"创建时间"`

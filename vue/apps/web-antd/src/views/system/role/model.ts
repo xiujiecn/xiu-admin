@@ -64,7 +64,7 @@ export const drawerSchema: VbenFormSchema[] =  [
         options: getDictOptions(DictEnum.SYS_NORMAL_DISABLE),
         getPopupContainer,
       },
-      defaultValue: '0',
+      defaultValue: '1',
       fieldName: 'status',
       help: '修改后, 拥有该角色的用户将自动下线.',
       label: '角色状态',

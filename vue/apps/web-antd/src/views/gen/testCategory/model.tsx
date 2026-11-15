@@ -69,7 +69,7 @@ export const querySchema: VbenFormSchema[] = [
 			defaultValue: null,    
 			componentProps: {    
 				placeholder: '请选择状态',    
-				options: getDictOptions('sys_common_status'),    
+				options: getDictOptions(DictEnum.SYS_NORMAL_DISABLE),    
 				onUpdateValue: (e: any) => {    
 					console.log(e);    
 				},  
@@ -135,7 +135,7 @@ export const columns: VxeGridProps['columns'] = [
 				title: '状态',    field: 'status',    align: 'left',    width: -1, 
 				slots: {
       				default: ({ row }) => {
-						return renderDict(row.status, 'sys_common_status');
+						return renderDict(row.status, DictEnum.SYS_NORMAL_DISABLE);
 					}
 				},
 			},
@@ -223,7 +223,7 @@ export const viewSchema: DescItem[] = [
 				field: 'status',
 				label: '状态',
 				render(row: any) {
-					return renderDict(row.status, 'sys_common_status');
+					return renderDict(row.status, DictEnum.SYS_NORMAL_DISABLE);
 				},
 			},
 			  {  field: 'createdDept',  label: '创建部门'},
@@ -316,7 +316,7 @@ export const editSchema: VbenFormSchema[] = [
 			defaultValue: null,    
 			componentProps: {    
 				placeholder: '请选择状态',    
-				options: getDictOptions('sys_common_status'),    
+				options: getDictOptions(DictEnum.SYS_NORMAL_DISABLE),    
 				onUpdateValue: (e: any) => {    
 					console.log(e);    
 				},  

@@ -15,7 +15,7 @@ type SysTenantPackage struct {
 	MenuIds           string      `json:"menuIds"           orm:"menu_ids"            description:"关联菜单id"`
 	Remark            string      `json:"remark"            orm:"remark"              description:"备注"`
 	MenuCheckStrictly int         `json:"menuCheckStrictly" orm:"menu_check_strictly" description:"菜单树选择项是否关联显示"`
-	Status            string      `json:"status"            orm:"status"              description:"状态（0正常 1停用）"`
+	Status            string      `json:"status"            orm:"status"              description:"状态（1正常 0停用）"`
 	CreatedDept       int64       `json:"createdDept"       orm:"created_dept"        description:"创建部门"`
 	CreatedBy         int64       `json:"createdBy"         orm:"created_by"          description:"创建者"`
 	CreatedAt         *gtime.Time `json:"createdAt"         orm:"created_at"          description:"创建时间"`

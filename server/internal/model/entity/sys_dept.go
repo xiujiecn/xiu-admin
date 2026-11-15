@@ -21,7 +21,7 @@ type SysDept struct {
 	Leader       int64       `json:"leader"       orm:"leader"        description:"负责人"`
 	Phone        string      `json:"phone"        orm:"phone"         description:"联系电话"`
 	Email        string      `json:"email"        orm:"email"         description:"邮箱"`
-	Status       string      `json:"status"       orm:"status"        description:"部门状态（0正常 1停用）"`
+	Status       string      `json:"status"       orm:"status"        description:"部门状态（1正常 0停用）"`
 	CreatedDept  int64       `json:"createdDept"  orm:"created_dept"  description:"创建部门"`
 	CreatedBy    int64       `json:"createdBy"    orm:"created_by"    description:"创建者"`
 	CreatedAt    *gtime.Time `json:"createdAt"    orm:"created_at"    description:"创建时间"`

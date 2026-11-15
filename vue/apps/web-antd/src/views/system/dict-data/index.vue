@@ -249,7 +249,7 @@ function handleMultiDelete() {
         <Tag :color="labelColor(row)">{{ row.dictLabel }}</Tag>
       </template>
       <template #status="{ row }">
-        <Tag :color="row.status == '0' ? 'green' : 'red'">{{ row.status == '0' ? '正常' : '停用' }}</Tag>
+        <Tag :color="row.status == '1' ? 'green' : 'red'">{{ row.status == '1' ? '正常' : '停用' }}</Tag>
       </template>
       <template #action="{ row }">
         <div class="flex items-center">

@@ -226,7 +226,7 @@ function handleJobLog(row: SysJob) {
       </template>
 
       <template #open="{ row }">
-        <Switch v-model:checked="row.status" :checkedValue="'0'" :unCheckedValue="'1'" @change="handleStatusChange(row)"
+        <Switch v-model:checked="row.status" :checkedValue="'1'" :unCheckedValue="'0'" @change="handleStatusChange(row)"
         :disabled="!hasAccessByCodes(['cpm:system:job:update'])" />
       </template>
       <template #action="{ row }">

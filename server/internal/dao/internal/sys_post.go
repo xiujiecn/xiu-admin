@@ -28,7 +28,7 @@ type SysPostColumns struct {
 	PostCategory string // 岗位类别编码
 	PostName     string // 岗位名称
 	PostSort     string // 显示顺序
-	Status       string // 状态（0正常 1停用）
+	Status       string // 状态（1正常 0停用）
 	CreatedDept  string // 创建部门
 	CreatedBy    string // 创建者
 	CreatedAt    string // 创建时间

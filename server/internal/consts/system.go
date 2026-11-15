@@ -12,15 +12,15 @@ var (
 )
 
 var (
-	// 状态: 0正常 1停用
-	SysStatusNormal  = "0"
-	SysStatusDisable = "1"
+	// 状态: 1正常 0停用
+	SysStatusNormal  = "1"
+	SysStatusDisable = "0"
 )
 
 var (
-	// 菜单状态: 0正常 1停用
-	SysMenuStatusNormal  = "0"
-	SysMenuStatusDisable = "1"
+	// 菜单状态: 1正常 0停用
+	SysMenuStatusNormal  = "1"
+	SysMenuStatusDisable = "0"
 )
 
 var (
@@ -31,9 +31,9 @@ var (
 )
 
 var (
-	// 菜单可见: 0显示 1隐藏
-	SysMenuVisibleShow = "0"
-	SysMenuVisibleHide = "1"
+	// 菜单可见: 1显示 0隐藏
+	SysMenuVisibleShow = "1"
+	SysMenuVisibleHide = "0"
 )
 
 var (
@@ -43,9 +43,9 @@ var (
 )
 
 var (
-	// 用户状态: 0正常 1停用
-	SysUserStatusNormal  = "0"
-	SysUserStatusDisable = "1"
+	// 用户状态: 1正常 0停用（2锁定 3过期 4删除 保持不变）
+	SysUserStatusNormal  = "1"
+	SysUserStatusDisable = "0"
 	SysUserStatusLocked  = "2"
 	SysUserStatusExpired = "3"
 	SysUserStatusDeleted = "4"
@@ -96,15 +96,15 @@ var (
 )
 
 var (
-	// 部门状态: 0正常 1停用
-	SysDeptStatusNormal  = "0"
-	SysDeptStatusDisable = "1"
+	// 部门状态: 1正常 0停用
+	SysDeptStatusNormal  = "1"
+	SysDeptStatusDisable = "0"
 )
 
 var (
-	// 任务状态: 0正常 1停用
-	SysJobStatusNormal  = "0"
-	SysJobStatusDisable = "1"
+	// 任务状态: 1正常 0停用
+	SysJobStatusNormal  = "1"
+	SysJobStatusDisable = "0"
 )
 
 var (

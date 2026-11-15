@@ -73,11 +73,11 @@ const formOptions: VbenFormProps = {
         options: [
           {
             label: '正常',
-            value: '0',
+            value: '1',
           },
           {
             label: '停用',
-            value: '1',
+            value: '0',
           },
         ],
         placeholder: '请选择',
@@ -212,7 +212,7 @@ const handleClickRoleManage = (row: SysDeptListData) => {
         <Button class="mr-2 flex items-center " type="primary" :icon="h(MdiPlus)" @click="handleAdd" v-access:code="'cpm:system:dept:add'">新增</Button>
       </template>
       <template #status="{ row }">
-        <Tag :color="row.status == '0' ? 'green' : 'red'">{{ row.status == '0' ? '正常' : '停用' }}</Tag>
+        <Tag :color="row.status == '1' ? 'green' : 'red'">{{ row.status == '1' ? '正常' : '停用' }}</Tag>
       </template>
       <template #deptType="{ row }">
         <Tag :color="row.deptType === 1 ? 'blue' : 'green'">{{ row.deptType === 1 ? '公司' : '部门' }}</Tag>

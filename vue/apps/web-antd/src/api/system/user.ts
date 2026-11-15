@@ -107,7 +107,7 @@ export interface SysUserListParam {
     phonenumber: '',
     sex: '0',
     avatar: '',
-    status: '0',
+    status: '1',
     loginIp: '',
     loginDate: '',
     createdDept: 0,

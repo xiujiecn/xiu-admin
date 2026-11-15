@@ -80,11 +80,11 @@ const formOptions: VbenFormProps = {
         options: [
           {
             label: '正常',
-            value: '0',
+            value: '1',
           },
           {
             label: '停用',
-            value: '1',
+            value: '0',
           },
         ],
         placeholder: '请选择',
@@ -235,10 +235,10 @@ function handleDataScope(row: SysRoleListData) {
         <Button class="mr-2 flex items-center" type="primary" :disabled="!CheckboxChecked" :icon="h(MdiDelete)" @click="handleMultiDelete" v-access:code="'cpm:system:role:remove'">删除</Button>
       </template>
       <template #open="{ row }">
-        <Switch v-model:checked="row.status" :checkedValue="'0'" :unCheckedValue="'1'" />
+        <Switch v-model:checked="row.status" :checkedValue="'1'" :unCheckedValue="'0'" />
       </template>
       <template #status="{ row }">
-        <Tag :color="row.status == '0' ? 'green' : 'red'">{{ row.status == '0' ? '正常' : '停用' }}</Tag>
+        <Tag :color="row.status == '1' ? 'green' : 'red'">{{ row.status == '1' ? '正常' : '停用' }}</Tag>
       </template>
       <template #dataScope="{ row }">
         <Tag :color="getDataScopeOptionColor(row.dataScope)">{{ getDataScopeOptionLabel(row.dataScope) }}</Tag>

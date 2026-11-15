@@ -30,7 +30,7 @@ type SysRoleColumns struct {
 	DataScope         string // 数据范围（1：全部数据权限 2：自定数据权限 3：本部门数据权限 4：本部门及以下数据权限）
 	MenuCheckStrictly string // 菜单树选择项是否关联显示
 	DeptCheckStrictly string // 部门树选择项是否关联显示
-	Status            string // 角色状态（0正常 1停用）
+	Status            string // 角色状态（1正常 0停用）
 	CreatedDept       string // 创建部门
 	CreatedBy         string // 创建者
 	CreatedAt         string // 创建时间
