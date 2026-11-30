@@ -120,8 +120,8 @@ type GetUserRes struct {
 
 type ResetPasswordReq struct {
 	g.Meta   `path:"/user/resetPassword" method:"post" tags:"系统-用户管理" summary:"重置用户密码" x-check-permission:"cpm:system:user:resetPwd"`
-	UserId   int64  `json:"userId" dc:"用户ID"`
-	Password string `json:"password" dc:"新密码"`
+	UserId   int64  `json:"userId" v:"required|min:1#用户ID不能为空|用户ID无效" dc:"用户ID"`
+	Password string `json:"password" v:"required#密码不能为空" dc:"新密码"`
 }
 
 type ResetPasswordRes struct {
@@ -129,7 +129,7 @@ type ResetPasswordRes struct {
 
 type GetUserListByDeptIdReq struct {
 	g.Meta `path:"/user/listByDeptId" method:"get" tags:"系统-用户管理" summary:"获取部门用户列表" x-check-permission:"cpm:system:user:list"`
-	DeptId int64 `json:"deptId" dc:"部门ID"`
+	DeptId int64 `json:"deptId" v:"required|min:1#所属组织不能为空|所属组织ID无效" dc:"部门ID"`
 	request.PageInfo
 }
 

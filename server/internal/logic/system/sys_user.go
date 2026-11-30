@@ -29,6 +29,7 @@ import (
 	"xiuadmin/utility"
 
 	"github.com/gogf/gf/v2/database/gdb"
+	"github.com/gogf/gf/v2/errors/gcode"
 	"github.com/gogf/gf/v2/errors/gerror"
 	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/net/gclient"
@@ -194,6 +195,9 @@ func (l *sSysUser) GetUserByUsernameAndPassword(ctx context.Context, tenantId st
 
 // 根据用户ID获取用户信息
 func (l *sSysUser) GetUserById(ctx context.Context, id int64) (user *model.SysUserViewModel, err error) {
+	if id <= 0 {
+		return nil, gerror.NewCode(gcode.CodeMissingParameter, "用户ID不能为空")
+	}
 	err = l.Model(ctx).WithAll().Where(dao.SysUser.Columns().UserId, id).Scan(&user)
 	if err != nil {
 		return nil, err
@@ -315,6 +319,19 @@ func (l *sSysUser) List(ctx context.Context, page *request.PageInfo, query *mode
 
 // 新增用户
 func (l *sSysUser) AddUser(ctx context.Context, req *model.SysUserAddModel) (data *model.SysUserViewModel, err error) {
+	if req == nil {
+		return nil, gerror.NewCode(gcode.CodeMissingParameter, "参数不能为空")
+	}
+	if req.DeptId <= 0 {
+		return nil, gerror.NewCode(gcode.CodeMissingParameter, "所属组织不能为空")
+	}
+	req.UserName = strings.TrimSpace(req.UserName)
+	if req.UserName == "" {
+		return nil, gerror.NewCode(gcode.CodeMissingParameter, "用户账号不能为空")
+	}
+	if strings.TrimSpace(req.NickName) == "" {
+		return nil, gerror.NewCode(gcode.CodeMissingParameter, "用户昵称不能为空")
+	}
 	// 获取当前登录用户的租户
 	if req.TenantId == "" {
 		req.TenantId = contexts.GetTenantId(ctx)
@@ -433,8 +450,14 @@ func (l *sSysUser) Profile(ctx context.Context) (user *model.UserProfileModel, e
 }
 
 func (l *sSysUser) UpdateCurrentUser(ctx context.Context, req *model.UpdateCurrentUserModel) (user *model.SysUserViewModel, err error) {
+	if req == nil {
+		return nil, gerror.NewCode(gcode.CodeMissingParameter, "参数不能为空")
+	}
 	userId := contexts.GetUserId(ctx)
-	_, err = l.Model(ctx).Where(dao.SysUser.Columns().UserId, userId).Data(req).OmitEmpty().Update()
+	if userId <= 0 {
+		return nil, gerror.NewCode(consts.CodeLoginExpired, "登录已过期")
+	}
+	_, err = l.Model(ctx).Where(dao.SysUser.Columns().UserId, userId).Data(req).OmitEmptyData().Update()
 	if err != nil {
 		return nil, err
 	}
@@ -447,7 +470,13 @@ func (l *sSysUser) UpdateCurrentUser(ctx context.Context, req *model.UpdateCurre
 }
 
 func (l *sSysUser) UpdateCurrentUserPassword(ctx context.Context, req *model.UpdateCurrentUserPasswordModel) (err error) {
+	if req == nil || req.OldPassword == "" || req.NewPassword == "" {
+		return gerror.NewCode(gcode.CodeMissingParameter, "密码不能为空")
+	}
 	userId := contexts.GetUserId(ctx)
+	if userId <= 0 {
+		return gerror.NewCode(consts.CodeLoginExpired, "登录已过期")
+	}
 	var user *entity.SysUser
 	err = l.Model(ctx).Where(dao.SysUser.Columns().UserId, userId).Scan(&user)
 	if err != nil {
@@ -468,7 +497,7 @@ func (l *sSysUser) UpdateCurrentUserPassword(ctx context.Context, req *model.Upd
 		dao.SysUser.Columns().Salt:      salt,
 		dao.SysUser.Columns().UpdatedBy: userId,
 		dao.SysUser.Columns().UpdatedAt: gtime.Now(),
-	}).OmitEmpty().Update()
+	}).OmitEmptyData().Update()
 	if err != nil {
 		return err
 	}
@@ -565,6 +594,9 @@ func (l *sSysUser) UpdateCurrentUserContact(ctx context.Context, req *model.Upda
 }
 
 func (l *sSysUser) UpdateUser(ctx context.Context, req *model.SysUserUpdateModel) (err error) {
+	if req == nil || req.UserId <= 0 {
+		return gerror.NewCode(gcode.CodeMissingParameter, "用户ID不能为空")
+	}
 	currUserId := contexts.GetUserId(ctx)
 	var existsUser *entity.SysUser
 	if err = l.Model(ctx).Where(dao.SysUser.Columns().UserId, req.UserId).Scan(&existsUser); err != nil {
@@ -700,7 +732,13 @@ func (l *sSysUser) UpdateUser(ctx context.Context, req *model.SysUserUpdateModel
 func (l *sSysUser) DeleteUser(ctx context.Context, userIds []int64) (err error) {
 	if len(userIds) == 0 {
 		g.Log().Warningf(ctx, "sSysUser.DeleteUser 用户ID列表不能为空. userIds: %v", userIds)
-		return errors.New("用户ID列表不能为空")
+		return gerror.NewCode(gcode.CodeMissingParameter, "用户ID列表不能为空")
+	}
+	for _, userId := range userIds {
+		if userId <= 0 {
+			g.Log().Warningf(ctx, "sSysUser.DeleteUser 用户ID不能为空. userIds: %v", userIds)
+			return gerror.NewCode(gcode.CodeMissingParameter, "用户ID不能为空")
+		}
 	}
 	currUserId := contexts.GetUserId(ctx)
 	if slices.Contains(userIds, 1) {
@@ -724,7 +762,7 @@ func (l *sSysUser) DeleteUser(ctx context.Context, userIds []int64) (err error) 
 	_, err = l.Model(ctx).WhereIn(dao.SysUser.Columns().UserId, userIds).Data(map[string]any{
 		dao.SysUser.Columns().DeletedAt: gtime.Now(),
 		dao.SysUser.Columns().DeletedBy: currUserId,
-	}).OmitEmpty().Update()
+	}).OmitEmptyData().Update()
 	if err != nil {
 		g.Log().Errorf(ctx, "sSysUser.DeleteUser Update err: %v, userIds: %v", err, userIds)
 		return err
@@ -742,6 +780,12 @@ func (l *sSysUser) DeleteUser(ctx context.Context, userIds []int64) (err error) 
 }
 
 func (l *sSysUser) ResetPassword(ctx context.Context, userId int64, password string) (err error) {
+	if userId <= 0 {
+		return gerror.NewCode(gcode.CodeMissingParameter, "用户ID不能为空")
+	}
+	if password == "" {
+		return gerror.NewCode(gcode.CodeMissingParameter, "密码不能为空")
+	}
 	currUserId := contexts.GetUserId(ctx)
 	salt := utility.RandomString(5)
 	password = utility.PasswordEncrypt(password, salt)
@@ -750,7 +794,7 @@ func (l *sSysUser) ResetPassword(ctx context.Context, userId int64, password str
 		dao.SysUser.Columns().Salt:      salt,
 		dao.SysUser.Columns().UpdatedBy: currUserId,
 		dao.SysUser.Columns().UpdatedAt: gtime.Now(),
-	}).OmitEmpty().Update()
+	}).OmitEmptyData().Update()
 	if err != nil {
 		return err
 	}
@@ -1033,6 +1077,9 @@ func (l *sSysUser) SendRegisterCode(ctx context.Context, param *model.SysUserReg
 }
 
 func (l *sSysUser) Register(ctx context.Context, param *model.SysUserRegisterModel) (err error) {
+	if param == nil {
+		return gerror.NewCode(gcode.CodeMissingParameter, "参数不能为空")
+	}
 	param.TenantId = normalizeRegisterTenantId(param.TenantId)
 	param.Contact = strings.TrimSpace(param.Contact)
 	if param.Contact == "" {
@@ -1040,6 +1087,13 @@ func (l *sSysUser) Register(ctx context.Context, param *model.SysUserRegisterMod
 	}
 	if param.UserName == "" {
 		param.UserName = param.Contact
+	}
+	param.UserName = strings.TrimSpace(param.UserName)
+	if param.UserName == "" {
+		return gerror.NewCode(gcode.CodeMissingParameter, "用户账号不能为空")
+	}
+	if param.Password == "" {
+		return gerror.NewCode(gcode.CodeMissingParameter, "密码不能为空")
 	}
 	if param.ConfirmPassword == "" {
 		param.ConfirmPassword = param.Password
@@ -1199,9 +1253,15 @@ func (l *sSysUser) Register(ctx context.Context, param *model.SysUserRegisterMod
 
 // Status 更新用户状态
 func (l *sSysUser) Status(ctx context.Context, param *model.SysUserStatusParam) (err error) {
+	if param == nil || param.UserId <= 0 {
+		return gerror.NewCode(gcode.CodeMissingParameter, "用户ID不能为空")
+	}
+	if param.Status == "" {
+		return gerror.NewCode(gcode.CodeMissingParameter, "状态不能为空")
+	}
 	_, err = l.Model(ctx).Where(dao.SysUser.Columns().UserId, param.UserId).Data(map[string]any{
 		dao.SysUser.Columns().Status: param.Status,
-	}).OmitEmpty().Update()
+	}).OmitEmptyData().Update()
 	if err != nil {
 		return err
 	}

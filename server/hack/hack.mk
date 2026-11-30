@@ -30,6 +30,14 @@ enums: cli.install
 service: cli.install
 	@gf gen service
 
+# Check forbidden ORM usages: OmitEmpty() must not be used in business code.
+.PHONY: check.orm
+check.orm:
+	@if rg -n '\.OmitEmpty\(\)' internal; then \
+		echo "检测到 OmitEmpty()：请改用 OmitEmptyData()，避免 where 条件被丢弃"; \
+		exit 1; \
+	fi
+
 
 # Build docker image.
 .PHONY: image

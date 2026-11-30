@@ -21,7 +21,8 @@ func FilterTenant(m *gdb.Model) *gdb.Model {
 	)
 	// 如果包含tenant_id字段，则过滤多租户数据权限
 	if gstr.InArray(fields, "tenant_id") {
-		m = m.Where("tenant_id", contexts.GetTenantId(ctx))
+		// 使用带占位符的显式条件，避免被 OmitEmpty 误删导致租户隔离失效
+		m = m.Where("tenant_id = ?", contexts.GetTenantId(ctx))
 	}
 	return m
 }

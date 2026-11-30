@@ -45,7 +45,7 @@ func (s *sSysUserOnline) Model(ctx context.Context, option ...*handler.Option) *
 func (s *sSysUserOnline) Add(ctx context.Context, userOnline *model.SysUserOnlineAddModel) (err error) {
 	data := do.SysUserOnline{}
 	gconv.Struct(userOnline, &data)
-	_, err = s.Model(ctx).Data(data).OmitEmpty().Save()
+	_, err = s.Model(ctx).Data(data).OmitEmptyData().Save()
 	return
 }
 

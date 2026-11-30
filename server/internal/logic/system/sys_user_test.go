@@ -48,7 +48,7 @@ func TestSysUser_UpdateUserPassword(t *testing.T) {
 		dao.SysUser.Columns().Salt:      salt,
 		dao.SysUser.Columns().UpdatedBy: 1,
 		dao.SysUser.Columns().UpdatedAt: gtime.Now(),
-	}).OmitEmpty().Update()
+	}).Update()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -76,7 +76,7 @@ func (s *sSysSocial) Create(ctx context.Context, social *model.SysSocialSavePara
 			return gerror.New("绑定信息已存在")
 		}
 
-		_, err = dao.SysSocial.Ctx(ctx).Data(social).OmitEmpty().Save()
+		_, err = dao.SysSocial.Ctx(ctx).Data(social).OmitEmptyData().Save()
 		return err
 	})
 	return err

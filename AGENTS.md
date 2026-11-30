@@ -17,6 +17,7 @@
 5. 后端新增业务报错统一使用 `gerror` 组件封装并返回错误信息。
 6. 常规 ORM 操作交由 GoFrame 自动维护 `created_at`、`updated_at`、`deleted_at` 字段；逻辑删除统一调用 `Delete()` 方法。
 7. 有些系统表有内存缓存，直接修改数据库数据不会生效，需要重启后端服务。
+8. `Update`、`Delete`、`Save` 链路禁止使用 `OmitEmpty()`：它同时过滤 where 与 data，值为 0、空字符串、空切片的条件会被整条丢弃，可能退化为租户内批量更新；数据侧过滤统一使用 `OmitEmptyData()`/`OmitNilData()`，where 主键与租户条件必须显式校验或使用带 `?` 的显式条件。
 
 ## 运行环境说明
 1. 后端配置文件路径：`server/config/config.yaml`

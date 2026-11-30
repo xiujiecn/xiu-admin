@@ -159,7 +159,7 @@ func (s *sSysNotice) Add(ctx context.Context, param *model.SysNoticeAddParam) (e
 	data.UpdatedBy = contexts.GetUserId(ctx)
 	data.UpdatedAt = gtime.Now()
 	g.DB().Transaction(ctx, func(ctx context.Context, tx gdb.TX) (err error) {
-		id, err := s.Model(ctx).Data(data).OmitEmpty().InsertAndGetId()
+		id, err := s.Model(ctx).Data(data).OmitEmptyData().InsertAndGetId()
 		if err != nil {
 			return err
 		}
@@ -266,7 +266,7 @@ func (s *sSysNotice) Edit(ctx context.Context, param *model.SysNoticeEditParam) 
 		m = m.Where(dao.SysNotice.Columns().NoticeId, param.NoticeId)
 		g.Log().Debugf(ctx, "param: %+v", string(*param.NoticeContent))
 		g.Log().Debugf(ctx, "data: %+v", string(data.NoticeContent))
-		_, err = m.Data(data).OmitEmpty().Update()
+		_, err = m.Data(data).OmitEmptyData().Update()
 		if err != nil {
 			return err
 		}
