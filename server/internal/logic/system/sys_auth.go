@@ -143,38 +143,30 @@ func (s *sSysAuth) GenerateToken(ctx context.Context, user *model.LoginUserOut) 
 	sk := g.Cfg().MustGet(ctx, "jwt.signingKey", "your_jwt_signing_key").String()
 	et, _ := utility.ParseDuration(ets)
 	bt, _ := utility.ParseDuration(bts)
-	g.Log().Infof(ctx, "sSysAuth.GenerateToken 生成Token: user:%+v, et:%s, bt:%s, iss:%s, sk:%s", user, et, bt, iss, sk)
+	g.Log().Infof(ctx, "sSysAuth.GenerateToken 生成Token: userId:%d, tenantId:%s, et:%s, bt:%s, iss:%s", user.ID, user.TenantId, et, bt, iss)
+	// 角色一律从数据库按租户解析，不能信任调用方传入的 RoleIds（role 1 会直接变成平台超管）。
+	authorityIds, err := service.SysUser().GetUserRoleIds(ctx, user.ID)
+	if err != nil {
+		return nil, "", err
+	}
 	roles := make([]model.Role, 0)
-	if len(user.RoleIds) > 0 {
-		for _, roleId := range user.RoleIds {
-			roles = append(roles, model.Role{
-				RoleId:    roleId,
-				DataScope: consts.SysRoleDataScopeAll,
-			})
-		}
-	} else {
-		authorityIds, err := service.SysUser().GetUserRoleIds(ctx, user.ID)
+	// 用户没有任何角色时直接跳过查询，避免空集合退化为全部角色
+	if len(authorityIds) > 0 {
+		rl, _, err := service.SysRole().List(ctx, &model.SysRoleListParam{
+			PageInfo: request.PageInfo{
+				Page:     1,
+				PageSize: 5000,
+			},
+			RoleIds: authorityIds,
+		})
 		if err != nil {
 			return nil, "", err
 		}
-		// 用户没有任何角色时直接跳过查询，避免空集合退化为全部角色
-		if len(authorityIds) > 0 {
-			rl, _, err := service.SysRole().List(ctx, &model.SysRoleListParam{
-				PageInfo: request.PageInfo{
-					Page:     1,
-					PageSize: 5000,
-				},
-				RoleIds: authorityIds,
+		for _, r := range rl {
+			roles = append(roles, model.Role{
+				RoleId:    r.RoleId,
+				DataScope: r.DataScope,
 			})
-			if err != nil {
-				return nil, "", err
-			}
-			for _, r := range rl {
-				roles = append(roles, model.Role{
-					RoleId:    r.RoleId,
-					DataScope: r.DataScope,
-				})
-			}
 		}
 	}
 	g.Log().Debugf(ctx, "sSysAuth.GenerateToken roles: %v", roles)
@@ -206,7 +198,7 @@ func (s *sSysAuth) GenerateToken(ctx context.Context, user *model.LoginUserOut) 
 	if err != nil {
 		return nil, "", err
 	}
-	g.Log().Infof(ctx, "sSysAuth.GenerateToken token: %s, claims: %+v", token, claims)
+	g.Log().Debugf(ctx, "sSysAuth.GenerateToken token created, userId: %d, uuid: %s, expiresAt: %s", claims.BaseClaims.ID, claims.BaseClaims.UUID, claims.ExpiresAt)
 	bcache.SetSysAuthToken(ctx, claims.BaseClaims.ID, claims.BaseClaims.UUID, token, et)
 	return claims, token, nil
 }
@@ -225,12 +217,47 @@ func (s *sSysAuth) ParseToken(ctx context.Context, token string) (claims *model.
 		return nil, errors.New("token已过期")
 	}
 	baseClaims := t.Claims.(*model.CustomClaims).BaseClaims
-	_, err = bcache.GetSysAuthToken(ctx, baseClaims.ID, baseClaims.UUID)
+	// 显式登出/强退：拒绝缓存命中即失效。
+	rejectedToken, err := bcache.GetSysAuthTokenReject(ctx, baseClaims.ID, baseClaims.UUID)
+	if err != nil {
+		g.Log().Errorf(ctx, "sSysAuth.ParseToken GetSysAuthTokenReject failed, userId: %d, uuid: %s, error: %v", baseClaims.ID, baseClaims.UUID, err)
+		return nil, err
+	}
+	if rejectedToken != "" {
+		return nil, errors.New("token已登出")
+	}
+	// 用户维度吊销：密码重置、禁用、删除、角色变更后，签发时间不晚于吊销时间戳的 token 全部失效。
+	revokedAt, err := bcache.GetSysAuthUserRevokeTime(ctx, baseClaims.ID)
+	if err != nil {
+		g.Log().Errorf(ctx, "sSysAuth.ParseToken GetSysAuthUserRevokeTime failed, userId: %d, error: %v", baseClaims.ID, err)
+		return nil, err
+	}
+	if revokedAt > 0 && baseClaims.LoginAt <= revokedAt {
+		return nil, errors.New("登录状态已失效，请重新登录")
+	}
+	cacheToken, err := bcache.GetSysAuthToken(ctx, baseClaims.ID, baseClaims.UUID)
 	if err != nil {
 		g.Log().Errorf(ctx, "sSysAuth.ParseToken GetSysAuthToken failed, userId: %d, uuid: %s, error: %v", baseClaims.ID, baseClaims.UUID, err)
 		return nil, err
 	}
+	// 会话不存在（登出/缓存清理/伪造 UUID）或与会话值不一致时必须拒绝。
+	// 旧实现只检查缓存读取是否报错，而缓存缺失返回空值+nil，导致登出后的 token 仍然可用。
+	if cacheToken == "" || cacheToken != token {
+		return nil, errors.New("登录状态已失效，请重新登录")
+	}
 	return t.Claims.(*model.CustomClaims), nil
+}
+
+// 吊销用户全部已签发Token
+func (s *sSysAuth) RevokeUserTokens(ctx context.Context, userId int64) (err error) {
+	if userId <= 0 {
+		return gerror.NewCode(gcode.CodeMissingParameter, "用户ID不能为空")
+	}
+	ttl := 8 * 24 * time.Hour
+	if et, parseErr := utility.ParseDuration(g.Cfg().MustGet(ctx, "jwt.expiresTime", "7d").String()); parseErr == nil && et > 0 {
+		ttl = et + 24*time.Hour
+	}
+	return bcache.SetSysAuthUserRevokeTime(ctx, userId, time.Now().Unix(), ttl)
 }
 
 // 删除Token
@@ -278,7 +305,7 @@ func (s *sSysAuth) GetCurrentUser(ctx context.Context) (claims *model.CustomClai
 	// 解析token
 	claims, err = s.ParseToken(ctx, token)
 	if err != nil {
-		g.Log().Warningf(ctx, "sSysAuth.GetCurrentUser ParseToken failed, token: %s, error: %v", token, err)
+		g.Log().Warningf(ctx, "sSysAuth.GetCurrentUser ParseToken failed, error: %v", err)
 		return nil, err
 	}
 	return claims, nil

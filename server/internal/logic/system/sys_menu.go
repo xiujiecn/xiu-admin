@@ -161,8 +161,11 @@ func (l *sSysMenu) GetUserMenu(ctx context.Context) (data []*entity.SysMenu, err
 		roleIds = append(roleIds, role.RoleId)
 	}
 	g.Log().Infof(ctx, "sSysMenu.GetUserMenu roleIds: %v", roleIds)
-	// 判断是否存在超级管理员角色
-	if slices.Contains(roleIds, consts.SuperAdminRoleId) {
+	// 判断是否存在超级管理员角色。必须是系统租户的超管才返回全部菜单，
+	// 防止其它租户的脏 role 1 绑定直接拿到全量路由。
+	if slices.Contains(roleIds, consts.SuperAdminRoleId) &&
+		contexts.IsSuperAdmin(ctx) &&
+		contexts.GetTenantId(ctx) == consts.DefaultSystemTenantCode {
 		// 获取所有菜单
 		err = l.ModelQuery(ctx).Where(dao.SysMenu.Columns().Status, consts.SysMenuStatusNormal).
 			Order(dao.SysMenu.Columns().OrderNum).Scan(&data)

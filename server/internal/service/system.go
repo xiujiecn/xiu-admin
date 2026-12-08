@@ -26,6 +26,8 @@ type (
 		ParseToken(ctx context.Context, token string) (claims *model.CustomClaims, err error)
 		// 删除Token
 		DeleteToken(ctx context.Context, token string) (err error)
+		// 吊销用户全部已签发Token
+		RevokeUserTokens(ctx context.Context, userId int64) (err error)
 		// 获取token
 		GetAccessToken(ctx context.Context) (token string, err error)
 		// 根据Token获取当前登录用户信息

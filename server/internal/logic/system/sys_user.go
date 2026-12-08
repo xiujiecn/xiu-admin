@@ -88,7 +88,11 @@ func (l *sSysUser) Model(ctx context.Context, option ...*handler.Option) *gdb.Mo
 // 根据用户名获取用户信息，不验证当前租户
 func (l *sSysUser) GetUserByUsername(ctx context.Context, username string, tenantId string) (user *entity.SysUser, err error) {
 	var data *entity.SysUser
-	err = dao.SysUser.Ctx(ctx).Where(dao.SysUser.Columns().UserName, username).Where(dao.SysUser.Columns().TenantId, tenantId).Scan(&data)
+	err = dao.SysUser.Ctx(ctx).
+		Where(dao.SysUser.Columns().UserName, username).
+		Where(dao.SysUser.Columns().TenantId, tenantId).
+		WhereNull(dao.SysUser.Columns().DeletedAt).
+		Scan(&data)
 	if err != nil {
 		if err == gorm.ErrRecordNotFound {
 			return nil, gerror.NewCode(consts.CodeUserNotFound, "账号不存在")
@@ -115,7 +119,11 @@ func (l *sSysUser) GetUserByUsername(ctx context.Context, username string, tenan
 
 // 根据邮箱获取用户信息，不验证当前租户
 func (l *sSysUser) GetUserByEmail(ctx context.Context, email string, tenantId string) (user *entity.SysUser, err error) {
-	err = dao.SysUser.Ctx(ctx).Where(dao.SysUser.Columns().Email, email).Where(dao.SysUser.Columns().TenantId, tenantId).Scan(&user)
+	err = dao.SysUser.Ctx(ctx).
+		Where(dao.SysUser.Columns().Email, email).
+		Where(dao.SysUser.Columns().TenantId, tenantId).
+		WhereNull(dao.SysUser.Columns().DeletedAt).
+		Scan(&user)
 	if err != nil {
 		if err == gorm.ErrRecordNotFound {
 			return nil, gerror.NewCode(consts.CodeUserNotFound, "账号不存在")
@@ -142,7 +150,11 @@ func (l *sSysUser) GetUserByEmail(ctx context.Context, email string, tenantId st
 
 // 根据手机号获取用户信息,不验证当前租户
 func (l *sSysUser) GetUserByPhone(ctx context.Context, phone string, tenantId string) (user *entity.SysUser, err error) {
-	err = dao.SysUser.Ctx(ctx).Where(dao.SysUser.Columns().Phonenumber, phone).Where(dao.SysUser.Columns().TenantId, tenantId).Scan(&user)
+	err = dao.SysUser.Ctx(ctx).
+		Where(dao.SysUser.Columns().Phonenumber, phone).
+		Where(dao.SysUser.Columns().TenantId, tenantId).
+		WhereNull(dao.SysUser.Columns().DeletedAt).
+		Scan(&user)
 	if err != nil {
 		if err == gorm.ErrRecordNotFound {
 			return nil, gerror.NewCode(consts.CodeUserNotFound, "账号不存在")
@@ -187,7 +199,7 @@ func (l *sSysUser) GetUserByUsernameAndPassword(ctx context.Context, tenantId st
 	// 判断密码是否正确
 	password = utility.PasswordEncrypt(password, user.Salt)
 	if password != user.Password {
-		g.Log().Errorf(ctx, "密码错误: loginName:%s, password:%s, user:%+v", loginName, password, user)
+		g.Log().Warningf(ctx, "密码错误: loginName:%s, tenantId:%s, userId:%d", loginName, tenantId, user.UserId)
 		return nil, gerror.NewCode(consts.CodeUserPasswordError, "密码错误")
 	}
 	return user, nil
@@ -198,7 +210,11 @@ func (l *sSysUser) GetUserById(ctx context.Context, id int64) (user *model.SysUs
 	if id <= 0 {
 		return nil, gerror.NewCode(gcode.CodeMissingParameter, "用户ID不能为空")
 	}
-	err = l.Model(ctx).WithAll().Where(dao.SysUser.Columns().UserId, id).Scan(&user)
+	err = l.Model(ctx).
+		WithAll().
+		Where(dao.SysUser.Columns().UserId, id).
+		WhereNull(dao.SysUser.Table() + "." + dao.SysUser.Columns().DeletedAt).
+		Scan(&user)
 	if err != nil {
 		return nil, err
 	}
@@ -276,7 +292,7 @@ func (l *sSysUser) List(ctx context.Context, page *request.PageInfo, query *mode
 	g.Log().Infof(ctx, "sSysUser.List 获取部门列表: deptIds:%+v", deptIds)
 	// 实现分页查询逻辑
 	var users []*model.SysUserListModel
-	m := l.Model(ctx)
+	m := l.Model(ctx).WhereNull(dao.SysUser.Table() + "." + dao.SysUser.Columns().DeletedAt)
 	if query.UserId != 0 {
 		m = m.Where(dao.SysUser.Columns().UserId, query.UserId)
 	}
@@ -333,8 +349,12 @@ func (l *sSysUser) AddUser(ctx context.Context, req *model.SysUserAddModel) (dat
 		return nil, gerror.NewCode(gcode.CodeMissingParameter, "用户昵称不能为空")
 	}
 	// 获取当前登录用户的租户
+	currentTenantId := contexts.GetTenantId(ctx)
 	if req.TenantId == "" {
-		req.TenantId = contexts.GetTenantId(ctx)
+		req.TenantId = currentTenantId
+	}
+	if !contexts.IsSuperAdmin(ctx) && req.TenantId != currentTenantId {
+		return nil, gerror.NewCode(consts.CodeNoPermission, "无权向其它租户新增用户")
 	}
 	// 判断部门是否存在
 	dept, err := service.SysDept().GetDeptById(ctx, req.DeptId)
@@ -343,6 +363,21 @@ func (l *sSysUser) AddUser(ctx context.Context, req *model.SysUserAddModel) (dat
 	}
 	if dept == nil || dept.TenantId != req.TenantId {
 		return nil, gerror.NewCode(consts.CodeDeptNotFound, "部门不存在")
+	}
+	req.RoleIds, err = normalizeIdList(req.RoleIds, "角色ID")
+	if err != nil {
+		return nil, err
+	}
+	req.PostIds, err = normalizeIdList(req.PostIds, "岗位ID")
+	if err != nil {
+		return nil, err
+	}
+	// 写关联表前先校验角色/岗位归属，避免把其它租户的角色（尤其是 role 1）绑进当前租户。
+	if err = l.validateRoleAssignment(ctx, req.TenantId, req.RoleIds, req.RoleIds); err != nil {
+		return nil, err
+	}
+	if err = l.validateTenantPostIds(ctx, req.TenantId, req.PostIds); err != nil {
+		return nil, err
 	}
 
 	// 判断用户名是否存在（在当前租户下）
@@ -478,7 +513,10 @@ func (l *sSysUser) UpdateCurrentUserPassword(ctx context.Context, req *model.Upd
 		return gerror.NewCode(consts.CodeLoginExpired, "登录已过期")
 	}
 	var user *entity.SysUser
-	err = l.Model(ctx).Where(dao.SysUser.Columns().UserId, userId).Scan(&user)
+	err = l.Model(ctx).
+		Where(dao.SysUser.Columns().UserId, userId).
+		WhereNull(dao.SysUser.Columns().DeletedAt).
+		Scan(&user)
 	if err != nil {
 		return err
 	}
@@ -500,6 +538,10 @@ func (l *sSysUser) UpdateCurrentUserPassword(ctx context.Context, req *model.Upd
 	}).OmitEmptyData().Update()
 	if err != nil {
 		return err
+	}
+	// 修改密码后让所有旧会话立即失效，要求重新登录。
+	if revokeErr := service.SysAuth().RevokeUserTokens(ctx, userId); revokeErr != nil {
+		g.Log().Warningf(ctx, "sSysUser.UpdateCurrentUserPassword RevokeUserTokens failed, userId: %d, err: %v", userId, revokeErr)
 	}
 	return nil
 }
@@ -599,129 +641,130 @@ func (l *sSysUser) UpdateUser(ctx context.Context, req *model.SysUserUpdateModel
 	}
 	currUserId := contexts.GetUserId(ctx)
 	var existsUser *entity.SysUser
-	if err = l.Model(ctx).Where(dao.SysUser.Columns().UserId, req.UserId).Scan(&existsUser); err != nil {
+	if err = l.Model(ctx).
+		Where(dao.SysUser.Columns().UserId, req.UserId).
+		WhereNull(dao.SysUser.Columns().DeletedAt).
+		Scan(&existsUser); err != nil {
 		return err
 	}
 	if existsUser == nil {
 		return gerror.NewCode(consts.CodeUserNotFound, "用户不存在")
 	}
+	if err = l.ensureCanMutateUser(ctx, existsUser); err != nil {
+		return err
+	}
 	tenantId := existsUser.TenantId
+
+	currentRoleIds, err := l.GetUserRoleIds(ctx, req.UserId)
+	if err != nil {
+		return err
+	}
+	currentPostIds, err := l.GetUserPostIds(ctx, req.UserId)
+	if err != nil {
+		return err
+	}
+	// 未传关联字段（nil）表示保持原值；显式传空数组才表示清空。
+	if req.RoleIds == nil {
+		req.RoleIds = append([]int64{}, currentRoleIds...)
+	}
+	if req.PostIds == nil {
+		req.PostIds = append([]int64{}, currentPostIds...)
+	}
+	req.RoleIds, err = normalizeIdList(req.RoleIds, "角色ID")
+	if err != nil {
+		return err
+	}
+	req.PostIds, err = normalizeIdList(req.PostIds, "岗位ID")
+	if err != nil {
+		return err
+	}
+
+	roleChanged := !sameInt64Set(currentRoleIds, req.RoleIds)
+	if roleChanged && req.UserId == currUserId && !contexts.IsSuperAdmin(ctx) {
+		return gerror.NewCode(consts.CodeNoPermission, "不能修改自己的角色")
+	}
+	addedRoleIds := diffInt64Ids(req.RoleIds, currentRoleIds)
+	if err = l.validateRoleAssignment(ctx, tenantId, req.RoleIds, addedRoleIds); err != nil {
+		return err
+	}
+	if err = l.validateTenantPostIds(ctx, tenantId, req.PostIds); err != nil {
+		return err
+	}
+	postChanged := !sameInt64Set(currentPostIds, req.PostIds)
+
 	req.UpdatedAt = gtime.Now()
 	req.UpdatedBy = &currUserId
-	_, err = l.Model(ctx).Where(dao.SysUser.Columns().UserId, req.UserId).Data(req).OmitNil().Update()
-	if err != nil {
+	if _, err = l.Model(ctx).
+		Where(dao.SysUser.Columns().UserId, req.UserId).
+		Data(req).OmitNil().Update(); err != nil {
 		return err
 	}
-	// 用户角色
-	urList := make([]*entity.SysUserRole, 0)
-	err = dao.SysUserRole.Ctx(ctx).Where(dao.SysUserRole.Columns().TenantId, tenantId).Where(dao.SysUserRole.Columns().UserId, req.UserId).Scan(&urList)
-	if err != nil {
-		return err
-	}
-	// 计算删除和新增的角色
-	delRoleIds := make([]int64, 0)
-	addRoleIds := make([]int64, 0)
-	hasRoleId := false
-	for _, ur := range urList {
-		hasRoleId = false
-		for _, roleId := range req.RoleIds {
-			if ur.RoleId == roleId {
-				hasRoleId = true
-				break
-			}
-		}
-		if !hasRoleId {
-			delRoleIds = append(delRoleIds, ur.RoleId)
-		}
-	}
-	for _, roleId := range req.RoleIds {
-		hasRoleId = false
-		for _, ur := range urList {
-			if ur.RoleId == roleId {
-				hasRoleId = true
-				break
-			}
-		}
-		if !hasRoleId {
-			addRoleIds = append(addRoleIds, roleId)
-		}
-	}
-	// 删除多余的角色
+
+	// 用户角色：只处理当前租户下有效的角色关系。
+	delRoleIds := diffInt64Ids(currentRoleIds, req.RoleIds)
+	addRoleIds := addedRoleIds
 	if len(delRoleIds) > 0 {
-		_, err = dao.SysUserRole.Ctx(ctx).Where(dao.SysUserRole.Columns().TenantId, tenantId).Where(dao.SysUserRole.Columns().UserId, req.UserId).WhereIn(dao.SysUserRole.Columns().RoleId, delRoleIds).Delete()
-		if err != nil {
+		if _, err = dao.SysUserRole.Ctx(ctx).
+			Where(dao.SysUserRole.Columns().TenantId, tenantId).
+			Where(dao.SysUserRole.Columns().UserId, req.UserId).
+			WhereIn(dao.SysUserRole.Columns().RoleId, delRoleIds).
+			Delete(); err != nil {
 			return err
 		}
 	}
-	// 新增角色
-	d := make([]map[string]any, 0)
 	if len(addRoleIds) > 0 {
+		roleRelations := make([]map[string]any, 0, len(addRoleIds))
 		for _, roleId := range addRoleIds {
-			d = append(d, map[string]any{
+			roleRelations = append(roleRelations, map[string]any{
 				dao.SysUserRole.Columns().TenantId: tenantId,
 				dao.SysUserRole.Columns().UserId:   req.UserId,
 				dao.SysUserRole.Columns().RoleId:   roleId,
 			})
 		}
-		_, err = dao.SysUserRole.Ctx(ctx).Data(d).Insert()
-		if err != nil {
+		if _, err = dao.SysUserRole.Ctx(ctx).Data(roleRelations).Insert(); err != nil {
 			return err
 		}
 	}
-	// 查询用户岗位
-	upList := make([]*entity.SysUserPost, 0)
-	err = dao.SysUserPost.Ctx(ctx).Where(dao.SysUserPost.Columns().TenantId, tenantId).Where(dao.SysUserPost.Columns().UserId, req.UserId).Scan(&upList)
-	if err != nil {
-		return err
-	}
-	// 计算删除和新增的岗位
-	delPostIds := make([]int64, 0)
-	addPostIds := make([]int64, 0)
-	hasPostId := false
-	for _, up := range upList {
-		hasPostId = false
-		for _, postId := range req.PostIds {
-			if up.PostId == postId {
-				hasPostId = true
-				break
-			}
-		}
-		if !hasPostId {
-			delPostIds = append(delPostIds, up.PostId)
-		}
-	}
-	for _, postId := range req.PostIds {
-		hasPostId = false
-		for _, up := range upList {
-			if up.PostId == postId {
-				hasPostId = true
-				break
-			}
-		}
-		if !hasPostId {
-			addPostIds = append(addPostIds, postId)
-		}
-	}
-	// 删除多余岗位
+
+	// 用户岗位
+	delPostIds := diffInt64Ids(currentPostIds, req.PostIds)
+	addPostIds := diffInt64Ids(req.PostIds, currentPostIds)
 	if len(delPostIds) > 0 {
-		_, err = dao.SysUserPost.Ctx(ctx).Where(dao.SysUserPost.Columns().TenantId, tenantId).Where(dao.SysUserPost.Columns().UserId, req.UserId).WhereIn(dao.SysUserPost.Columns().PostId, delPostIds).Delete()
-		if err != nil {
+		if _, err = dao.SysUserPost.Ctx(ctx).
+			Where(dao.SysUserPost.Columns().TenantId, tenantId).
+			Where(dao.SysUserPost.Columns().UserId, req.UserId).
+			WhereIn(dao.SysUserPost.Columns().PostId, delPostIds).
+			Delete(); err != nil {
 			return err
 		}
 	}
-	// 新增岗位
-	d = make([]map[string]any, 0)
 	if len(addPostIds) > 0 {
+		postRelations := make([]map[string]any, 0, len(addPostIds))
 		for _, postId := range addPostIds {
-			d = append(d, map[string]any{
+			postRelations = append(postRelations, map[string]any{
 				dao.SysUserPost.Columns().TenantId: tenantId,
 				dao.SysUserPost.Columns().UserId:   req.UserId,
 				dao.SysUserPost.Columns().PostId:   postId,
 			})
 		}
-		_, err = dao.SysUserPost.Ctx(ctx).Data(d).Insert()
-		if err != nil {
+		if _, err = dao.SysUserPost.Ctx(ctx).Data(postRelations).Insert(); err != nil {
 			return err
+		}
+	}
+
+	if roleChanged || postChanged {
+		l.clearUserPermissionCache(ctx, req.UserId)
+	}
+	if roleChanged {
+		if revokeErr := service.SysAuth().RevokeUserTokens(ctx, req.UserId); revokeErr != nil {
+			g.Log().Warningf(ctx, "sSysUser.UpdateUser RevokeUserTokens failed, userId: %d, err: %v", req.UserId, revokeErr)
+		}
+	}
+	// 通过编辑用户停用/锁定账号时，同样立即失效。
+	if req.Status != nil && *req.Status != consts.SysUserStatusNormal {
+		l.clearUserPermissionCache(ctx, req.UserId)
+		if revokeErr := service.SysAuth().RevokeUserTokens(ctx, req.UserId); revokeErr != nil {
+			g.Log().Warningf(ctx, "sSysUser.UpdateUser RevokeUserTokens failed, userId: %d, err: %v", req.UserId, revokeErr)
 		}
 	}
 
@@ -749,6 +792,18 @@ func (l *sSysUser) DeleteUser(ctx context.Context, userIds []int64) (err error) 
 		g.Log().Warningf(ctx, "sSysUser.DeleteUser 不能删除当前用户. userIds: %v, currUserId: %d", userIds, currUserId)
 		return errors.New("不能删除当前用户")
 	}
+	if !contexts.IsSuperAdmin(ctx) {
+		for _, userId := range userIds {
+			hasSuperAdminRole, roleErr := l.userHasSuperAdminRole(ctx, userId)
+			if roleErr != nil {
+				return roleErr
+			}
+			if hasSuperAdminRole {
+				g.Log().Warningf(ctx, "sSysUser.DeleteUser 不能删除超级管理员角色用户. userIds: %v", userIds)
+				return errors.New("不能删除超级管理员角色用户")
+			}
+		}
+	}
 	isAdminUserIds, err := service.SysTenant().IsTenantAdmin(ctx, userIds)
 	if err != nil {
 		g.Log().Errorf(ctx, "sSysUser.DeleteUser IsTenantAdmin err: %v, userIds: %v", err, userIds)
@@ -762,6 +817,8 @@ func (l *sSysUser) DeleteUser(ctx context.Context, userIds []int64) (err error) 
 	_, err = l.Model(ctx).WhereIn(dao.SysUser.Columns().UserId, userIds).Data(map[string]any{
 		dao.SysUser.Columns().DeletedAt: gtime.Now(),
 		dao.SysUser.Columns().DeletedBy: currUserId,
+		// 删除必须同时置为删除状态，否则仅写 deleted_at 的账号仍能通过登录/旧 token 使用。
+		dao.SysUser.Columns().Status: consts.SysUserStatusDeleted,
 	}).OmitEmptyData().Update()
 	if err != nil {
 		g.Log().Errorf(ctx, "sSysUser.DeleteUser Update err: %v, userIds: %v", err, userIds)
@@ -775,6 +832,16 @@ func (l *sSysUser) DeleteUser(ctx context.Context, userIds []int64) (err error) 
 		return err
 	}
 
+	for _, userId := range userIds {
+		l.clearUserPermissionCache(ctx, userId)
+		if cacheErr := mcache.RemoveUserInfo(ctx, userId); cacheErr != nil {
+			g.Log().Warningf(ctx, "sSysUser.DeleteUser RemoveUserInfo failed, userId: %d, err: %v", userId, cacheErr)
+		}
+		if revokeErr := service.SysAuth().RevokeUserTokens(ctx, userId); revokeErr != nil {
+			g.Log().Warningf(ctx, "sSysUser.DeleteUser RevokeUserTokens failed, userId: %d, err: %v", userId, revokeErr)
+		}
+	}
+
 	event.EventsInstance().Emit(ctx, consts.EventKeyUserDelete, userIds)
 	return nil
 }
@@ -786,10 +853,17 @@ func (l *sSysUser) ResetPassword(ctx context.Context, userId int64, password str
 	if password == "" {
 		return gerror.NewCode(gcode.CodeMissingParameter, "密码不能为空")
 	}
+	target, err := l.loadUserForMutation(ctx, userId)
+	if err != nil {
+		return err
+	}
+	if err = l.ensureCanMutateUser(ctx, target); err != nil {
+		return err
+	}
 	currUserId := contexts.GetUserId(ctx)
 	salt := utility.RandomString(5)
 	password = utility.PasswordEncrypt(password, salt)
-	_, err = l.Model(ctx).Where(dao.SysUser.Columns().UserId, userId).Data(map[string]any{
+	result, err := l.Model(ctx).Where(dao.SysUser.Columns().UserId, userId).Data(map[string]any{
 		dao.SysUser.Columns().Password:  password,
 		dao.SysUser.Columns().Salt:      salt,
 		dao.SysUser.Columns().UpdatedBy: currUserId,
@@ -797,6 +871,16 @@ func (l *sSysUser) ResetPassword(ctx context.Context, userId int64, password str
 	}).OmitEmptyData().Update()
 	if err != nil {
 		return err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected != 1 {
+		return gerror.NewCode(consts.CodeUserNotFound, "重置密码失败：目标用户不存在或无权操作")
+	}
+	if revokeErr := service.SysAuth().RevokeUserTokens(ctx, userId); revokeErr != nil {
+		g.Log().Warningf(ctx, "sSysUser.ResetPassword RevokeUserTokens failed, userId: %d, err: %v", userId, revokeErr)
 	}
 	event.EventsInstance().Emit(ctx, consts.EventKeyUserUpdate, userId)
 	return nil
@@ -815,46 +899,342 @@ func (l *sSysUser) UpdateLoginInfo(ctx context.Context, userId int64, loginIp st
 }
 
 // 获取用户角色ID列表
+// 关联表里的 role_id 只代表历史绑定，必须再按 sys_role.tenant_id 校验，
+// 否则跨租户的 role_id（尤其是 role 1）会进入权限计算。
 func (l *sSysUser) GetUserRoleIds(ctx context.Context, userId int64) (roleIds []int64, err error) {
-	urList := make([]*entity.SysUserRole, 0)
-	tenantId := contexts.GetTenantId(ctx)
-	db := dao.SysUserRole.Ctx(ctx).Where(dao.SysUserRole.Columns().UserId, userId)
-	if tenantId != "" {
-		db = db.Where(dao.SysUserRole.Columns().TenantId, tenantId)
+	roleIds = make([]int64, 0)
+	if userId <= 0 {
+		return roleIds, nil
 	}
-	err = db.Scan(&urList)
+	tenantId := contexts.GetTenantId(ctx)
+	if tenantId == "" {
+		return roleIds, nil
+	}
+	urList := make([]*entity.SysUserRole, 0)
+	err = dao.SysUserRole.Ctx(ctx).
+		Where(dao.SysUserRole.Columns().TenantId, tenantId).
+		Where(dao.SysUserRole.Columns().UserId, userId).
+		Scan(&urList)
 	if err != nil {
 		return nil, err
 	}
+	if len(urList) == 0 {
+		return roleIds, nil
+	}
+	bindRoleIds := make([]int64, 0, len(urList))
 	for _, ur := range urList {
-		roleIds = append(roleIds, ur.RoleId)
+		bindRoleIds = append(bindRoleIds, ur.RoleId)
+	}
+	validRoles := make([]*entity.SysRole, 0)
+	err = dao.SysRole.Ctx(ctx).
+		Where(dao.SysRole.Columns().TenantId, tenantId).
+		WhereIn(dao.SysRole.Columns().RoleId, bindRoleIds).
+		WhereNull(dao.SysRole.Columns().DeletedAt).
+		Fields(dao.SysRole.Columns().RoleId).
+		Scan(&validRoles)
+	if err != nil {
+		return nil, err
+	}
+	validRoleIds := make(map[int64]struct{}, len(validRoles))
+	for _, role := range validRoles {
+		validRoleIds[role.RoleId] = struct{}{}
+	}
+	for _, roleId := range bindRoleIds {
+		if _, ok := validRoleIds[roleId]; ok {
+			roleIds = append(roleIds, roleId)
+		}
 	}
 	return roleIds, nil
 }
 
 // 获取用户岗位ID列表
 func (l *sSysUser) GetUserPostIds(ctx context.Context, userId int64) (postIds []int64, err error) {
-	upList := make([]*entity.SysUserPost, 0)
-	tenantId := contexts.GetTenantId(ctx)
-	db := dao.SysUserPost.Ctx(ctx).Where(dao.SysUserPost.Columns().UserId, userId)
-	if tenantId != "" {
-		db = db.Where(dao.SysUserPost.Columns().TenantId, tenantId)
+	postIds = make([]int64, 0)
+	if userId <= 0 {
+		return postIds, nil
 	}
-	err = db.Scan(&upList)
+	tenantId := contexts.GetTenantId(ctx)
+	if tenantId == "" {
+		return postIds, nil
+	}
+	upList := make([]*entity.SysUserPost, 0)
+	err = dao.SysUserPost.Ctx(ctx).
+		Where(dao.SysUserPost.Columns().TenantId, tenantId).
+		Where(dao.SysUserPost.Columns().UserId, userId).
+		Scan(&upList)
 	if err != nil {
 		return nil, err
 	}
+	if len(upList) == 0 {
+		return postIds, nil
+	}
+	bindPostIds := make([]int64, 0, len(upList))
 	for _, up := range upList {
-		postIds = append(postIds, up.PostId)
+		bindPostIds = append(bindPostIds, up.PostId)
+	}
+	validPosts := make([]*entity.SysPost, 0)
+	err = dao.SysPost.Ctx(ctx).
+		Where(dao.SysPost.Columns().TenantId, tenantId).
+		WhereIn(dao.SysPost.Columns().PostId, bindPostIds).
+		WhereNull(dao.SysPost.Columns().DeletedAt).
+		Fields(dao.SysPost.Columns().PostId).
+		Scan(&validPosts)
+	if err != nil {
+		return nil, err
+	}
+	validPostIds := make(map[int64]struct{}, len(validPosts))
+	for _, post := range validPosts {
+		validPostIds[post.PostId] = struct{}{}
+	}
+	for _, postId := range bindPostIds {
+		if _, ok := validPostIds[postId]; ok {
+			postIds = append(postIds, postId)
+		}
 	}
 	return postIds, nil
 }
 
-func normalizeRegisterTenantId(tenantId string) string {
+// normalizeIdList 去重并拒绝非法ID，避免把 0、负数或重复关系写入关联表。
+func normalizeIdList(ids []int64, fieldName string) ([]int64, error) {
+	if len(ids) == 0 {
+		return make([]int64, 0), nil
+	}
+	result := make([]int64, 0, len(ids))
+	seen := make(map[int64]struct{}, len(ids))
+	for _, id := range ids {
+		if id <= 0 {
+			return nil, gerror.NewCode(gcode.CodeInvalidParameter, fieldName+"无效")
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		result = append(result, id)
+	}
+	return result, nil
+}
+
+// sameInt64Set 判断两个ID集合是否完全一致（不关心顺序）。
+func sameInt64Set(left, right []int64) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	counts := make(map[int64]int, len(left))
+	for _, id := range left {
+		counts[id]++
+	}
+	for _, id := range right {
+		counts[id]--
+		if counts[id] < 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// diffInt64Ids 返回 left 中存在、right 中不存在的ID。
+func diffInt64Ids(left, right []int64) []int64 {
+	rightSet := make(map[int64]struct{}, len(right))
+	for _, id := range right {
+		rightSet[id] = struct{}{}
+	}
+	result := make([]int64, 0, len(left))
+	for _, id := range left {
+		if _, ok := rightSet[id]; !ok {
+			result = append(result, id)
+		}
+	}
+	return result
+}
+
+// validateTenantRoleIds 校验角色全部属于指定租户且未被删除。
+func (l *sSysUser) validateTenantRoleIds(ctx context.Context, tenantId string, roleIds []int64) error {
+	if len(roleIds) == 0 {
+		return nil
+	}
 	if tenantId == "" {
-		return "000000"
+		return gerror.NewCode(gcode.CodeInvalidParameter, "租户不能为空")
+	}
+	total, err := dao.SysRole.Ctx(ctx).
+		Where(dao.SysRole.Columns().TenantId, tenantId).
+		WhereIn(dao.SysRole.Columns().RoleId, roleIds).
+		WhereNull(dao.SysRole.Columns().DeletedAt).
+		Count()
+	if err != nil {
+		return err
+	}
+	if total != len(roleIds) {
+		return gerror.NewCode(gcode.CodeInvalidParameter, "角色不存在或不属于当前租户")
+	}
+	return nil
+}
+
+// validateTenantPostIds 校验岗位全部属于指定租户且未被删除。
+func (l *sSysUser) validateTenantPostIds(ctx context.Context, tenantId string, postIds []int64) error {
+	if len(postIds) == 0 {
+		return nil
+	}
+	if tenantId == "" {
+		return gerror.NewCode(gcode.CodeInvalidParameter, "租户不能为空")
+	}
+	total, err := dao.SysPost.Ctx(ctx).
+		Where(dao.SysPost.Columns().TenantId, tenantId).
+		WhereIn(dao.SysPost.Columns().PostId, postIds).
+		WhereNull(dao.SysPost.Columns().DeletedAt).
+		Count()
+	if err != nil {
+		return err
+	}
+	if total != len(postIds) {
+		return gerror.NewCode(gcode.CodeInvalidParameter, "岗位不存在或不属于当前租户")
+	}
+	return nil
+}
+
+// validateRoleAssignment 校验本次要分配给用户的角色：
+//  1. 角色必须属于目标租户；
+//  2. role 1（平台超管）只允许超管在 000000 分配；
+//  3. 非超管/非租户管理员只能分配自己已经拥有的角色。
+//
+// addedRoleIds 是本次新增的角色集合，已有角色不参与层级校验，避免编辑用户时
+// 因历史高权角色导致普通操作被误拦截。
+func (l *sSysUser) validateRoleAssignment(ctx context.Context, tenantId string, requestedRoleIds, addedRoleIds []int64) error {
+	if err := l.validateTenantRoleIds(ctx, tenantId, requestedRoleIds); err != nil {
+		return err
+	}
+	if len(addedRoleIds) == 0 {
+		return nil
+	}
+	if slices.Contains(addedRoleIds, consts.SuperAdminRoleId) {
+		if !contexts.IsSuperAdmin(ctx) || tenantId != consts.DefaultSystemTenantCode {
+			return gerror.NewCode(consts.CodeNoPermission, "无权分配超级管理员角色")
+		}
+	}
+	if contexts.IsSuperAdmin(ctx) {
+		return nil
+	}
+	// 租户管理员可以在本租户内分配任意角色（role 1 已在上面拦截）。
+	adminUserIds, err := service.SysTenant().IsTenantAdmin(ctx, []int64{contexts.GetUserId(ctx)})
+	if err != nil {
+		return err
+	}
+	if len(adminUserIds) > 0 {
+		return nil
+	}
+	callerRoleIds, err := l.GetUserRoleIds(ctx, contexts.GetUserId(ctx))
+	if err != nil {
+		return err
+	}
+	callerRoleSet := make(map[int64]struct{}, len(callerRoleIds))
+	for _, roleId := range callerRoleIds {
+		callerRoleSet[roleId] = struct{}{}
+	}
+	for _, roleId := range addedRoleIds {
+		if _, ok := callerRoleSet[roleId]; !ok {
+			return gerror.NewCode(consts.CodeNoPermission, "不能分配超出自身权限的角色")
+		}
+	}
+	return nil
+}
+
+// userHasSuperAdminRole 判断目标用户是否绑定了平台超管角色。
+func (l *sSysUser) userHasSuperAdminRole(ctx context.Context, userId int64) (bool, error) {
+	if userId <= 0 {
+		return false, nil
+	}
+	total, err := dao.SysUserRole.Ctx(ctx).
+		Where(dao.SysUserRole.Columns().UserId, userId).
+		Where(dao.SysUserRole.Columns().RoleId, consts.SuperAdminRoleId).
+		Count()
+	if err != nil {
+		return false, err
+	}
+	return total > 0, nil
+}
+
+// loadUserForMutation 按当前数据权限加载待操作用户，并排除已删除用户。
+func (l *sSysUser) loadUserForMutation(ctx context.Context, userId int64) (*entity.SysUser, error) {
+	if userId <= 0 {
+		return nil, gerror.NewCode(gcode.CodeMissingParameter, "用户ID不能为空")
+	}
+	var target *entity.SysUser
+	err := l.Model(ctx).
+		Where(dao.SysUser.Columns().UserId, userId).
+		WhereNull(dao.SysUser.Columns().DeletedAt).
+		Scan(&target)
+	if err != nil {
+		return nil, err
+	}
+	if target == nil {
+		return nil, gerror.NewCode(consts.CodeUserNotFound, "用户不存在")
+	}
+	return target, nil
+}
+
+// ensureCanMutateUser 阻止非超管操作平台超管、他人租户管理员账号。
+func (l *sSysUser) ensureCanMutateUser(ctx context.Context, target *entity.SysUser) error {
+	if target == nil {
+		return gerror.NewCode(consts.CodeUserNotFound, "用户不存在")
+	}
+	if contexts.IsSuperAdmin(ctx) {
+		return nil
+	}
+	if target.UserId == 1 {
+		return gerror.NewCode(consts.CodeNoPermission, "无权操作平台超级管理员")
+	}
+	hasSuperAdminRole, err := l.userHasSuperAdminRole(ctx, target.UserId)
+	if err != nil {
+		return err
+	}
+	if hasSuperAdminRole {
+		return gerror.NewCode(consts.CodeNoPermission, "无权操作平台超级管理员")
+	}
+	// 允许用户管理自己的资料/密码，但不能借此修改角色（角色变更在 UpdateUser 单独拦截）。
+	if target.UserId == contexts.GetUserId(ctx) {
+		return nil
+	}
+	tenantAdminIds, err := service.SysTenant().IsTenantAdmin(ctx, []int64{target.UserId})
+	if err != nil {
+		return err
+	}
+	if len(tenantAdminIds) > 0 {
+		return gerror.NewCode(consts.CodeNoPermission, "无权操作租户管理员")
+	}
+	return nil
+}
+
+// clearUserPermissionCache 角色/岗位/状态变化后立即清掉权限码缓存，
+// 避免旧权限在 24 小时缓存内继续生效。
+func (l *sSysUser) clearUserPermissionCache(ctx context.Context, userId int64) {
+	if userId <= 0 {
+		return
+	}
+	if err := mcache.RemoveUserAccessCodeList(ctx, userId); err != nil {
+		g.Log().Warningf(ctx, "clearUserPermissionCache RemoveUserAccessCodeList failed, userId: %d, err: %v", userId, err)
+	}
+	if err := mcache.RemoveUserRoleDataAccessCodeList(ctx, userId); err != nil {
+		g.Log().Warningf(ctx, "clearUserPermissionCache RemoveUserRoleDataAccessCodeList failed, userId: %d, err: %v", userId, err)
+	}
+}
+
+func normalizeRegisterTenantId(tenantId string) string {
+	tenantId = strings.TrimSpace(tenantId)
+	if tenantId == "" {
+		return consts.DefaultSystemTenantCode
 	}
 	return tenantId
+}
+
+// isRegisterTenantAllowed 限制公开注册的租户范围。
+// 默认只允许系统租户；其他租户如确需开放自助注册，在配置 register.allowedTenantIds 中显式加入。
+func isRegisterTenantAllowed(ctx context.Context, tenantId string) bool {
+	allowedTenants := g.Cfg().
+		MustGet(ctx, "register.allowedTenantIds", []string{consts.DefaultSystemTenantCode}).
+		Strings()
+	if len(allowedTenants) == 0 {
+		allowedTenants = []string{consts.DefaultSystemTenantCode}
+	}
+	return slices.Contains(allowedTenants, tenantId)
 }
 
 func isPhoneContact(contact string) bool {
@@ -1045,6 +1425,9 @@ func sendRegisterEmailCode(ctx context.Context, contact string, code string) err
 
 func (l *sSysUser) SendRegisterCode(ctx context.Context, param *model.SysUserRegisterCodeModel) (err error) {
 	param.TenantId = normalizeRegisterTenantId(param.TenantId)
+	if !isRegisterTenantAllowed(ctx, param.TenantId) {
+		return gerror.New("该租户未开放注册")
+	}
 	param.Contact = strings.TrimSpace(param.Contact)
 	if !isPhoneContact(param.Contact) && !isEmailContact(param.Contact) {
 		return gerror.New("请输入正确的手机号或邮箱")
@@ -1081,6 +1464,9 @@ func (l *sSysUser) Register(ctx context.Context, param *model.SysUserRegisterMod
 		return gerror.NewCode(gcode.CodeMissingParameter, "参数不能为空")
 	}
 	param.TenantId = normalizeRegisterTenantId(param.TenantId)
+	if !isRegisterTenantAllowed(ctx, param.TenantId) {
+		return gerror.New("该租户未开放注册")
+	}
 	param.Contact = strings.TrimSpace(param.Contact)
 	if param.Contact == "" {
 		param.Contact = strings.TrimSpace(param.UserName)
@@ -1160,6 +1546,45 @@ func (l *sSysUser) Register(ctx context.Context, param *model.SysUserRegisterMod
 	if config == nil || config.ConfigValue == "" {
 		return gerror.New("该租户不允许自主注册")
 	}
+	registerDeptId := gconv.Int64(config.ConfigValue)
+	deptTotal, err := dao.SysDept.Ctx(ctx).
+		Where(dao.SysDept.Columns().TenantId, param.TenantId).
+		Where(dao.SysDept.Columns().DeptId, registerDeptId).
+		WhereNull(dao.SysDept.Columns().DeletedAt).
+		Count()
+	if err != nil {
+		return err
+	}
+	if deptTotal == 0 {
+		return gerror.New("注册部门配置无效")
+	}
+
+	// 默认注册角色必须在目标租户内且不能是平台超管角色，避免公开注册直接提权。
+	var registerRoleId int64
+	roleConfig := &model.SysConfigViewModel{}
+	roleMod := g.DB().Model(dao.SysConfig.Table())
+	roleMod = roleMod.Where(dao.SysConfig.Columns().ConfigKey, consts.ConfigKeyTenantDefaultRegisterRoleId)
+	roleMod = roleMod.Where(dao.SysConfig.Columns().TenantId, param.TenantId)
+	if err = roleMod.Scan(&roleConfig); err != nil {
+		return gerror.New("注册角色配置无效")
+	}
+	if roleConfig != nil && roleConfig.ConfigValue != "" {
+		registerRoleId = gconv.Int64(roleConfig.ConfigValue)
+		if registerRoleId == consts.SuperAdminRoleId {
+			return gerror.New("注册角色配置无效")
+		}
+		roleTotal, roleErr := dao.SysRole.Ctx(ctx).
+			Where(dao.SysRole.Columns().TenantId, param.TenantId).
+			Where(dao.SysRole.Columns().RoleId, registerRoleId).
+			WhereNull(dao.SysRole.Columns().DeletedAt).
+			Count()
+		if roleErr != nil {
+			return roleErr
+		}
+		if roleTotal == 0 {
+			return gerror.New("注册角色配置无效")
+		}
+	}
 
 	// 验证用户名是否存在
 	mod1 := g.DB().Model(dao.SysUser.Table())
@@ -1205,7 +1630,7 @@ func (l *sSysUser) Register(ctx context.Context, param *model.SysUserRegisterMod
 		Password: password,
 		Salt:     salt,
 		TenantId: param.TenantId,
-		DeptId:   gconv.Int64(config.ConfigValue),
+		DeptId:   registerDeptId,
 		Status:   consts.SysDeptStatusNormal,
 		Remark:   "注册公司：" + param.CompanyName,
 	}
@@ -1224,25 +1649,16 @@ func (l *sSysUser) Register(ctx context.Context, param *model.SysUserRegisterMod
 		return err
 	}
 
-	//配置角色
-	// 新增用户角色
-	mod = g.DB().Model(dao.SysConfig.Table())
-	mod = mod.Where(dao.SysConfig.Columns().ConfigKey, consts.ConfigKeyTenantDefaultRegisterRoleId)
-	mod = mod.Where(dao.SysConfig.Columns().TenantId, param.TenantId)
-	err = mod.Scan(&config)
-	if err != nil {
-		g.Log().Error(ctx, "获取租户的默认角色失败", err)
-	}
-	if config != nil && config.ConfigValue != "" {
-		roleId := gconv.Int64(config.ConfigValue)
+	// 配置已在插入前校验：只写目标租户内、非超管的默认角色。
+	if registerRoleId > 0 {
 		d := map[string]any{
 			dao.SysUserRole.Columns().TenantId: param.TenantId,
 			dao.SysUserRole.Columns().UserId:   userId,
-			dao.SysUserRole.Columns().RoleId:   roleId,
+			dao.SysUserRole.Columns().RoleId:   registerRoleId,
 		}
 		_, err = dao.SysUserRole.Ctx(ctx).Data(d).Insert()
 		if err != nil {
-			g.Log().Error(ctx, "获取租户的默认角色失败", err)
+			g.Log().Error(ctx, "新增注册用户默认角色失败", err)
 		}
 	}
 	if param.Code != "" {
@@ -1259,12 +1675,37 @@ func (l *sSysUser) Status(ctx context.Context, param *model.SysUserStatusParam) 
 	if param.Status == "" {
 		return gerror.NewCode(gcode.CodeMissingParameter, "状态不能为空")
 	}
-	_, err = l.Model(ctx).Where(dao.SysUser.Columns().UserId, param.UserId).Data(map[string]any{
+	target, err := l.loadUserForMutation(ctx, param.UserId)
+	if err != nil {
+		return err
+	}
+	if err = l.ensureCanMutateUser(ctx, target); err != nil {
+		return err
+	}
+	result, err := l.Model(ctx).Where(dao.SysUser.Columns().UserId, param.UserId).Data(map[string]any{
 		dao.SysUser.Columns().Status: param.Status,
 	}).OmitEmptyData().Update()
 	if err != nil {
 		return err
 	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected != 1 {
+		// MySQL 对“值未变化”的 UPDATE 可能返回 0 行；目标已加载并校验过，直接视为成功。
+		if affected == 0 && target.Status == param.Status {
+			return nil
+		}
+		return gerror.NewCode(consts.CodeUserNotFound, "更新状态失败：目标用户不存在或无权操作")
+	}
+	if param.Status != consts.SysUserStatusNormal {
+		l.clearUserPermissionCache(ctx, param.UserId)
+		if revokeErr := service.SysAuth().RevokeUserTokens(ctx, param.UserId); revokeErr != nil {
+			g.Log().Warningf(ctx, "sSysUser.Status RevokeUserTokens failed, userId: %d, err: %v", param.UserId, revokeErr)
+		}
+	}
+	event.EventsInstance().Emit(ctx, consts.EventKeyUserUpdate, param.UserId)
 	return nil
 }
 

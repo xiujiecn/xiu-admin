@@ -136,8 +136,13 @@ func IsSystemTenant(ctx context.Context) bool {
 	return tenantId == consts.DefaultSystemTenantCode
 }
 
-// IsSuperAdmin 判断是否是超级管理员角色
+// IsSuperAdmin 判断是否是超级管理员角色。
+// role 1 是平台级预留角色，只允许系统租户 000000 生效；其它租户即使存在脏的
+// role 1 绑定，也不能获得超管短路权限。
 func IsSuperAdmin(ctx context.Context) bool {
+	if GetTenantId(ctx) != consts.DefaultSystemTenantCode {
+		return false
+	}
 	roles := GetRoles(ctx)
 	return slices.ContainsFunc(roles, func(role model.Role) bool {
 		return role.RoleId == consts.SuperAdminRoleId

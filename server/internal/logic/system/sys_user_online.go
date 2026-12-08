@@ -17,6 +17,7 @@ import (
 	"xiuadmin/internal/service"
 
 	"github.com/gogf/gf/v2/database/gdb"
+	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/os/gtime"
 	"github.com/gogf/gf/v2/util/gconv"
 )
@@ -127,13 +128,12 @@ func (s *sSysUserOnline) Delete(ctx context.Context, ids []int64) (err error) {
 }
 
 func (s *sSysUserOnline) DeleteByToken(ctx context.Context, token string) (err error) {
-	var data *model.SysUserOnlineViewModel
-	err = s.Model(ctx).Where(dao.SysUserOnline.Columns().Token, token).Scan(&data)
-	if err != nil {
-		return err
-	}
-	if data != nil && data.Token != "" {
-		service.SysAuth().DeleteToken(ctx, data.Token)
+	// 不能依赖在线记录是否已异步写入：登出必须直接吊销当前 token，
+	// 否则登录日志/在线列表插入前登出会留下仍然可用的 token。
+	if token != "" {
+		if delErr := service.SysAuth().DeleteToken(ctx, token); delErr != nil {
+			g.Log().Warningf(ctx, "sSysUserOnline.DeleteByToken DeleteToken failed, err: %v", delErr)
+		}
 	}
 	_, err = s.Model(ctx).Where(dao.SysUserOnline.Columns().Token, token).Delete()
 	return

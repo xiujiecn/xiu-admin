@@ -98,6 +98,61 @@ func TestSysUser_ApiValidation_AcceptsValidInput(t *testing.T) {
 	}
 }
 
+func TestNormalizeIdList(t *testing.T) {
+	ids, err := normalizeIdList([]int64{2, 1, 2, 3}, "角色ID")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sameInt64Set(ids, []int64{1, 2, 3}) {
+		t.Fatalf("去重结果不正确: %v", ids)
+	}
+	if _, err = normalizeIdList([]int64{1, 0}, "角色ID"); err == nil {
+		t.Fatal("0 应被拒绝")
+	}
+	if _, err = normalizeIdList([]int64{1, -1}, "角色ID"); err == nil {
+		t.Fatal("负数应被拒绝")
+	}
+}
+
+func TestSameInt64Set(t *testing.T) {
+	if !sameInt64Set([]int64{1, 2, 3}, []int64{3, 1, 2}) {
+		t.Fatal("顺序不同但集合相同应返回 true")
+	}
+	if sameInt64Set([]int64{1, 2}, []int64{1, 2, 3}) {
+		t.Fatal("长度不同应返回 false")
+	}
+	if sameInt64Set([]int64{1, 1, 2}, []int64{1, 2, 2}) {
+		t.Fatal("重复元素数量不同应返回 false")
+	}
+}
+
+func TestDiffInt64Ids(t *testing.T) {
+	got := diffInt64Ids([]int64{1, 2, 3}, []int64{2})
+	if !sameInt64Set(got, []int64{1, 3}) {
+		t.Fatalf("差集结果不正确: %v", got)
+	}
+}
+
+func TestIsRegisterTenantAllowed_DefaultOnlySystemTenant(t *testing.T) {
+	ctx := gctx.New()
+	if !isRegisterTenantAllowed(ctx, "000000") {
+		t.Fatal("默认应允许系统租户注册")
+	}
+	if isRegisterTenantAllowed(ctx, "888888") {
+		t.Fatal("默认不应允许其它租户公开注册")
+	}
+}
+
+func TestGetUserRoleIds_RequiresTenantContext(t *testing.T) {
+	roleIds, err := service.SysUser().GetUserRoleIds(gctx.New(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(roleIds) != 0 {
+		t.Fatalf("缺少租户上下文时不应返回角色: %v", roleIds)
+	}
+}
+
 func TestSysUser_ServiceGuards_RejectInvalidInput(t *testing.T) {
 	g.DB().SetDryRun(true)
 	defer g.DB().SetDryRun(false)

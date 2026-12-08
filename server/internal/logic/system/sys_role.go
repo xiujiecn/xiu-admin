@@ -163,19 +163,33 @@ func (s *sSysRole) GetRoleDept(ctx context.Context, id int64) (res []*entity.Sys
 func (s *sSysRole) GetRoleListMenu(ctx context.Context, ids []int64) (res []*entity.SysRoleMenu, err error) {
 	res = make([]*entity.SysRoleMenu, 0)
 	if slices.Contains(ids, consts.SuperAdminRoleId) {
-		menus, _, err := service.SysMenu().List(ctx, &model.SysMenuListParam{
-			Status: consts.SysMenuStatusNormal,
-		})
-		if err != nil {
-			return nil, err
-		}
-		for _, menu := range menus {
-			res = append(res, &entity.SysRoleMenu{
-				TenantId: contexts.GetTenantId(ctx),
-				RoleId:   consts.SuperAdminRoleId,
-				MenuId:   menu.MenuId,
+		// role 1 是全局预留角色。只有系统租户里的超管才能触发“全部菜单”短路，
+		// 其它租户即使关联表里出现 role 1，也必须按普通角色过滤掉。
+		if contexts.IsSuperAdmin(ctx) && contexts.GetTenantId(ctx) == consts.DefaultSystemTenantCode {
+			menus, _, err := service.SysMenu().List(ctx, &model.SysMenuListParam{
+				Status: consts.SysMenuStatusNormal,
 			})
+			if err != nil {
+				return nil, err
+			}
+			for _, menu := range menus {
+				res = append(res, &entity.SysRoleMenu{
+					TenantId: contexts.GetTenantId(ctx),
+					RoleId:   consts.SuperAdminRoleId,
+					MenuId:   menu.MenuId,
+				})
+			}
+			return res, nil
 		}
+		filteredIds := make([]int64, 0, len(ids))
+		for _, id := range ids {
+			if id != consts.SuperAdminRoleId {
+				filteredIds = append(filteredIds, id)
+			}
+		}
+		ids = filteredIds
+	}
+	if len(ids) == 0 {
 		return res, nil
 	}
 	err = dao.SysRoleMenu.Ctx(ctx).

@@ -128,7 +128,7 @@ func (s *sSysOperLog) AnalysisLog(ctx context.Context) (data *model.SysOperLogAd
 		message = truncateOperLogText(message)
 	} else {
 		status = 0
-		if b, err := gjson.Encode(res); err == nil {
+		if b, err := gjson.Encode(maskSensitiveResult(res)); err == nil {
 			jsonResult = truncateOperLogText(string(b))
 		}
 	}
@@ -178,6 +178,29 @@ func maskSensitiveParams(param map[string]interface{}) string {
 		return gconv.String(masked)
 	}
 	return ""
+}
+
+// maskSensitiveResult 响应结果脱敏：登录/刷新接口会把 accessToken 放在响应体里，
+// 不能原样写进操作日志。
+func maskSensitiveResult(value any) any {
+	switch data := value.(type) {
+	case map[string]any:
+		for key, item := range data {
+			if consts.IsSensitiveKey(key) {
+				data[key] = "******"
+			} else {
+				data[key] = maskSensitiveResult(item)
+			}
+		}
+		return data
+	case []any:
+		for i, item := range data {
+			data[i] = maskSensitiveResult(item)
+		}
+		return data
+	default:
+		return value
+	}
 }
 
 // truncateOperLogText 超长内容截断保留前缀，而非整体丢弃

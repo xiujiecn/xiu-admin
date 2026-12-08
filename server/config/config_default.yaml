@@ -66,6 +66,9 @@ captcha:
 
 # 注册验证码配置。短信 bodyTemplate、邮件 bodyTemplate 支持 {contact}/{code} 或 ${contact}/${code}
 register:
+  # 允许公开自助注册的租户，默认仅系统租户。其他租户需显式加入。
+  allowedTenantIds:
+    - "000000"
   sms:
     url: ""
     method: "POST"

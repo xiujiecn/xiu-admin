@@ -75,3 +75,22 @@ func DelSysAuthTokenReject(ctx context.Context, userId int64, uuid string) (err 
 	}
 	return nil
 }
+
+// SetSysAuthUserRevokeTime 设置用户维度token吊销时间戳。
+func SetSysAuthUserRevokeTime(ctx context.Context, userId int64, revokedAt int64, timeout time.Duration) (err error) {
+	key := fmt.Sprintf(consts.KeySysAuthUserRevokeTime, userId)
+	return cache.Instance().Set(ctx, key, revokedAt, timeout)
+}
+
+// GetSysAuthUserRevokeTime 获取用户维度token吊销时间戳，未吊销时返回 0。
+func GetSysAuthUserRevokeTime(ctx context.Context, userId int64) (revokedAt int64, err error) {
+	key := fmt.Sprintf(consts.KeySysAuthUserRevokeTime, userId)
+	value, err := cache.Instance().Get(ctx, key)
+	if err != nil {
+		return 0, err
+	}
+	if value == nil {
+		return 0, nil
+	}
+	return value.Int64(), nil
+}
