@@ -7,27 +7,30 @@
  * @date 2024-03-21
 -->
 <script setup lang="ts">
-import type { SysRoleMini } from '#/api/system/role';
-import type {  SysUserViewModel,  } from '#/api/system/user';
 import type { SysPostMini } from '#/api/system/post';
+import type { SysRoleMini } from '#/api/system/role';
+import type { SysUserViewModel } from '#/api/system/user';
+
 import { computed, h, onMounted, ref } from 'vue';
 
 import { useVbenDrawer } from '@vben/common-ui';
 import { $t } from '@vben/locales';
+import { useUserStore } from '@vben/stores';
 import { addFullName, cloneDeep, getPopupContainer } from '@vben/utils';
 
-import { message, Tag } from 'ant-design-vue';
+import { message, Modal, Tag } from 'ant-design-vue';
 
 import { useVbenForm } from '#/adapter/form';
-import { getSysPostListApi } from '#/api/system/post';
 import { getSysDeptTreeApi } from '#/api/system/dept';
+import { getSysPostListApi } from '#/api/system/post';
 import { getSysRoleListApi } from '#/api/system/role';
 import {
   addSysUser,
+  EmptySysUserViewModel,
   getSysUser,
   updateSysUser,
-  EmptySysUserViewModel,
 } from '#/api/system/user';
+import { useAuthStore } from '#/store';
 import { authScopeOptions } from '#/views/system/role/model';
 
 import { drawerSchema } from './model';
@@ -41,8 +44,26 @@ interface ModalProps {
 
 const emit = defineEmits<{ reload: [] }>();
 
+const authStore = useAuthStore();
+const userStore = useUserStore();
 const isUpdate = ref(false);
 const isView = ref(false);
+const originalRoleIds = ref<number[]>([]);
+
+function normalizeIds(ids: unknown): number[] {
+  if (!Array.isArray(ids)) {
+    return [];
+  }
+  return ids.map(Number).filter((id) => id > 0);
+}
+
+function sameIdSet(left: number[], right: number[]): boolean {
+  if (left.length !== right.length) {
+    return false;
+  }
+  const leftSet = new Set(left);
+  return right.every((id) => leftSet.has(id));
+}
 const title = computed(() => {
   if (isView.value) {
     return $t('pages.common.view');
@@ -193,8 +214,7 @@ const [BasicDrawer, drawerApi] = useVbenDrawer({
     } else {
       user = EmptySysUserViewModel;
     }
-    
-    
+    originalRoleIds.value = normalizeIds(roleIds);
 
     const postOptions = (posts ?? []).map((item) => ({
       label: item.postName,
@@ -260,10 +280,29 @@ async function handleConfirm() {
       return;
     }
     const data = cloneDeep(await formApi.getValues());
+    const targetUserId = Number(data.userId);
+    const currentUserId = Number(userStore.userInfo?.id);
+    const roleChanged =
+      isUpdate.value &&
+      !sameIdSet(originalRoleIds.value, normalizeIds(data.roleIds));
     await (isUpdate.value ? updateSysUser(data) : addSysUser(data));
-    isUpdate.value ? message.success('更新成功'): message.success('新增成功');
     emit('reload');
     await handleCancel();
+
+    if (roleChanged) {
+      if (currentUserId > 0 && targetUserId === currentUserId) {
+        Modal.success({
+          content: '角色已变更，当前登录状态已失效，请重新登录。',
+          okText: '重新登录',
+          title: '需要重新登录',
+          onOk: () => authStore.logout(true),
+        });
+        return;
+      }
+      message.success('更新成功，该用户角色已变更，需要重新登录');
+      return;
+    }
+    isUpdate.value ? message.success('更新成功') : message.success('新增成功');
   } catch (error) {
     console.error(error);
   } finally {
@@ -273,6 +312,7 @@ async function handleConfirm() {
 
 async function handleCancel() {
   drawerApi.close();
+  originalRoleIds.value = [];
   await formApi.resetForm();
 }
 </script>

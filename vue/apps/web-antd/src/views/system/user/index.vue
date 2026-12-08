@@ -7,31 +7,31 @@
  * @date 2024-03-21
 -->
 <script lang="ts" setup>
-import { h, ref } from 'vue';
 import type { DeepPartial } from '@vben/types';
-import type { VbenFormProps } from '#/adapter/form';
-import type { VxeTableGridOptions, VxeGridListeners } from '#/adapter/vxe-table';
-import type { SysUserListData } from '#/api/system/user';
-import { deleteSysUser, updateSysUserStatus } from '#/api/system/user';
-import { AccessControl, useAccess } from '@vben/access';
-const { hasAccessByCodes } = useAccess();
-import { Page, useVbenDrawer, useVbenModal } from '@vben/common-ui';
 
-import { Button, message, Switch, Modal, Popconfirm } from 'ant-design-vue';
-import dayjs from 'dayjs';
+import type { VbenFormProps } from '#/adapter/form';
+import type { VxeGridListeners, VxeTableGridOptions } from '#/adapter/vxe-table';
+import type { SysUserListData } from '#/api/system/user';
+
+import { h, ref } from 'vue';
+
+import { AccessControl, useAccess } from '@vben/access';
+import { Page, useVbenDrawer, useVbenModal } from '@vben/common-ui';
+import { MdiDelete, MdiPlus } from '@vben/icons';
+import { useUserStore } from '@vben/stores';
+
+import { Button, message, Modal, Popconfirm, Switch } from 'ant-design-vue';
 
 import { useVbenVxeGrid } from '#/adapter/vxe-table';
-import { getSysUserListApi, updateSysUser } from '#/api/system';
+import { getSysUserListApi } from '#/api/system';
+import { deleteSysUser, updateSysUserStatus } from '#/api/system/user';
 import DeptTree from '#/components/dept/dept-tree.vue';
-
-import {
-  MdiPlus,
-  MdiEdit,
-  MdiDelete,
-} from '@vben/icons';
+import { useAuthStore } from '#/store';
 
 import userDrawer from './user-drawer.vue';
 import userResetPwdModal from './user-reset-pwd-modal.vue';
+
+const { hasAccessByCodes } = useAccess();
 
 interface RowType {
   category: string;
@@ -226,9 +226,25 @@ function handleResetPassword(row: SysUserListData) {
   userResetPwdModalApi.open();
 }
 
+const authStore = useAuthStore();
+const userStore = useUserStore();
+
 async function handleStatusChange(row: SysUserListData) {
   await updateSysUserStatus({ userId: row.userId, status: row.status });
-  message.success('状态更新成功');
+  if (row.status === '0') {
+    if (Number(row.userId) === Number(userStore.userInfo?.id)) {
+      Modal.success({
+        content: '账号已停用，当前登录状态已失效，请重新登录。',
+        okText: '重新登录',
+        title: '需要重新登录',
+        onOk: () => authStore.logout(true),
+      });
+      return;
+    }
+    message.success('状态更新成功，该用户已被停用并强制下线');
+  } else {
+    message.success('状态更新成功');
+  }
   await tableApi.query();
 }
 

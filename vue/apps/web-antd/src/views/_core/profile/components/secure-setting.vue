@@ -15,7 +15,6 @@ import { omit } from 'lodash-es';
 import { useVbenForm, z } from '#/adapter/form';
 import { updateCurrentUserPassword } from '#/api/system/user';
 import { useAuthStore } from '#/store';
-import { message } from 'ant-design-vue';
 
 const [BasicForm, formApi] = useVbenForm({
   actionWrapperClass: 'text-left mb-[16px] ml-[96px]',
@@ -97,8 +96,12 @@ function handleSubmit(values: any) {
         buttonLoading(true);
         const data = omit(values, ['confirmPassword']) as UpdateCurrentUserPasswordParam;
         await updateCurrentUserPassword(data);
-        message.success('密码修改成功，请重新登录');
-        await authStore.logout(true);
+        Modal.success({
+          content: '密码已修改，当前登录状态已失效，请重新登录。',
+          okText: '重新登录',
+          title: '密码修改成功',
+          onOk: () => authStore.logout(true),
+        });
       } catch (error) {
         console.error(error);
       } finally {
