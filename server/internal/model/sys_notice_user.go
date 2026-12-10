@@ -18,14 +18,13 @@ import (
 )
 
 // SysNoticeUserUpdateFields 修改用户通知公告表字段过滤
+// 注意：tenant_id/user_id 不允许通过更新接口修改，避免越权改归属。
 type SysNoticeUserUpdateFields struct {
 	NoticeId      int64       `json:"noticeId"      dc:"公告ID"`
-	TenantId      string      `json:"tenantId"      dc:"租户编号"`
 	NoticeTitle   string      `json:"noticeTitle"   dc:"公告标题"`
 	NoticeType    string      `json:"noticeType"    dc:"公告类型"`
 	NoticeContent []byte      `json:"noticeContent" dc:"公告内容"`
 	Status        string      `json:"status"        dc:"公告状态"`
-	UserId        int64       `json:"userId"        dc:"用户ID"`
 	IsRead        int         `json:"isRead"        dc:"是否已读"`
 	UpdatedBy     int64       `json:"updatedBy"     dc:"更新者"`
 	UpdatedAt     *gtime.Time `json:"updatedAt"     dc:"更新时间"`

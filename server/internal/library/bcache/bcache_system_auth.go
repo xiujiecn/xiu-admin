@@ -94,3 +94,26 @@ func GetSysAuthUserRevokeTime(ctx context.Context, userId int64) (revokedAt int6
 	}
 	return value.Int64(), nil
 }
+
+// SetSysAuthUserState 设置用户状态缓存（登录态二次校验）。
+func SetSysAuthUserState(ctx context.Context, userId int64, status string, timeout time.Duration) (err error) {
+	key := fmt.Sprintf(consts.KeySysAuthUserState, userId)
+	return cache.Instance().Set(ctx, key, status, timeout)
+}
+
+// GetSysAuthUserState 获取用户状态缓存，未缓存时返回空字符串。
+func GetSysAuthUserState(ctx context.Context, userId int64) (status string, err error) {
+	key := fmt.Sprintf(consts.KeySysAuthUserState, userId)
+	value, err := cache.Instance().Get(ctx, key)
+	if err != nil {
+		return "", err
+	}
+	return value.String(), nil
+}
+
+// DelSysAuthUserState 删除用户状态缓存，状态变更/删除后调用。
+func DelSysAuthUserState(ctx context.Context, userId int64) (err error) {
+	key := fmt.Sprintf(consts.KeySysAuthUserState, userId)
+	_, err = cache.Instance().Remove(ctx, key)
+	return err
+}

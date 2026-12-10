@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	neturl "net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -72,14 +73,54 @@ func RandomString(n int) string {
 }
 
 // 获取客户端IP
+// 只有请求来自 server.trustedProxies 中的可信代理时，才采用代理写入的 X-Real-IP；
+// 其余情况一律使用 TCP 层 RemoteAddr，绝不信任客户端可伪造的 X-Forwarded-For。
 func GetClientIp(ctx context.Context) string {
 	if ctx == nil {
 		return ""
 	}
-	if ghttp.RequestFromCtx(ctx) == nil {
+	r := ghttp.RequestFromCtx(ctx)
+	if r == nil {
 		return ""
 	}
-	return ghttp.RequestFromCtx(ctx).GetClientIp()
+	remoteIp := r.GetRemoteIp()
+	if net.ParseIP(remoteIp) == nil {
+		return remoteIp
+	}
+	trustedProxies := g.Cfg().MustGet(ctx, "server.trustedProxies").Strings()
+	if len(trustedProxies) == 0 || !isTrustedProxy(remoteIp, trustedProxies) {
+		return remoteIp
+	}
+	realIp := strings.TrimSpace(r.Header.Get("X-Real-IP"))
+	if net.ParseIP(realIp) == nil {
+		return remoteIp
+	}
+	return realIp
+}
+
+// isTrustedProxy 判断 remoteIp 是否命中可信代理列表（IP 或 CIDR）。
+func isTrustedProxy(remoteIp string, trustedProxies []string) bool {
+	ip := net.ParseIP(strings.TrimSpace(remoteIp))
+	if ip == nil {
+		return false
+	}
+	for _, item := range trustedProxies {
+		item = strings.TrimSpace(item)
+		if item == "" {
+			continue
+		}
+		if strings.Contains(item, "/") {
+			_, network, err := net.ParseCIDR(item)
+			if err == nil && network.Contains(ip) {
+				return true
+			}
+			continue
+		}
+		if trusted := net.ParseIP(item); trusted != nil && trusted.Equal(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 // 获取user-agent
@@ -103,14 +144,20 @@ func GetBrowser(ctx context.Context) string {
 
 // 获取ip所属城市
 func GetCityByIp(ip string) string {
+	ip = strings.TrimSpace(ip)
 	if ip == "" {
 		return ""
 	}
-	if ip == "[::1]" || ip == "127.0.0.1" {
+	parsed := net.ParseIP(ip)
+	if parsed == nil {
+		return ""
+	}
+	if parsed.IsLoopback() || parsed.IsPrivate() || parsed.IsLinkLocalUnicast() || parsed.IsUnspecified() {
 		return "内网IP"
 	}
-	url := "https://whois.pconline.com.cn/ipJson.jsp?json=true&ip=" + ip
-	bytes := g.Client().GetBytes(context.TODO(), url)
+	// IP 来自请求头/日志，必须转义后再拼进查询串；外呼必须有超时，避免登录链路被拖死。
+	url := "https://whois.pconline.com.cn/ipJson.jsp?json=true&ip=" + neturl.QueryEscape(ip)
+	bytes := g.Client().Timeout(2*time.Second).GetBytes(context.Background(), url)
 	src := string(bytes)
 	srcCharset := "GBK"
 	tmp, _ := gcharset.ToUTF8(srcCharset, src)

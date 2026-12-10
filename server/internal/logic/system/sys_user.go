@@ -7,6 +7,7 @@ package system
 
 import (
 	"context"
+	"crypto/subtle"
 	"crypto/tls"
 	"errors"
 	"fmt"
@@ -45,6 +46,10 @@ type sSysUser struct {
 const (
 	registerCodeDailyLimit = 5
 	registerCodeTTL        = 6 * time.Hour
+	registerCodeTryLimit   = 5
+	registerCodeTryTTL     = 30 * time.Minute
+	registerCodeIpLimit    = 10
+	registerCodeIpTTL      = time.Hour
 )
 
 type registerSmsConfig struct {
@@ -184,25 +189,64 @@ func (l *sSysUser) GetUserByPhone(ctx context.Context, phone string, tenantId st
 func (l *sSysUser) GetUserByUsernameAndPassword(ctx context.Context, tenantId string, username string, password string) (user *entity.SysUser, err error) {
 	loginName := strings.TrimSpace(username)
 	if loginName == "" {
-		return nil, gerror.NewCode(consts.CodeUserNotFound, "账号不存在")
+		return nil, gerror.NewCode(consts.CodeUserPasswordError, "账号或密码错误")
 	}
-	if isEmailContact(loginName) {
-		user, err = l.GetUserByEmail(ctx, loginName, tenantId)
-	} else if isPhoneContact(loginName) {
-		user, err = l.GetUserByPhone(ctx, loginName, tenantId)
-	} else {
-		user, err = l.GetUserByUsername(ctx, loginName, tenantId)
-	}
+	// 登录专用查询：账号/邮箱/手机号任一匹配，且不在查询阶段拒绝停用/锁定状态。
+	// 先校验密码、后返回状态，避免未持有密码的人通过错误文案枚举账号状态。
+	user, err = l.getLoginUserByLoginName(ctx, tenantId, loginName)
 	if err != nil {
 		return nil, err
 	}
-	// 判断密码是否正确
-	password = utility.PasswordEncrypt(password, user.Salt)
-	if password != user.Password {
+	if user == nil {
+		// 与真实用户保持等代价的散列计算，降低按响应耗时枚举账号的可能。
+		_ = utility.PasswordEncrypt(password, "login-dummy-salt")
+		return nil, gerror.NewCode(consts.CodeUserPasswordError, "账号或密码错误")
+	}
+	computed := utility.PasswordEncrypt(password, user.Salt)
+	if subtle.ConstantTimeCompare([]byte(computed), []byte(user.Password)) != 1 {
 		g.Log().Warningf(ctx, "密码错误: loginName:%s, tenantId:%s, userId:%d", loginName, tenantId, user.UserId)
-		return nil, gerror.NewCode(consts.CodeUserPasswordError, "密码错误")
+		return nil, gerror.NewCode(consts.CodeUserPasswordError, "账号或密码错误")
+	}
+	if err = checkLoginUserStatus(user); err != nil {
+		return nil, err
 	}
 	return user, nil
+}
+
+// getLoginUserByLoginName 按租户 + 账号/邮箱/手机号查询用户，不校验状态。
+func (l *sSysUser) getLoginUserByLoginName(ctx context.Context, tenantId string, loginName string) (user *entity.SysUser, err error) {
+	mod := dao.SysUser.Ctx(ctx).
+		Where(dao.SysUser.Columns().TenantId, tenantId).
+		WhereNull(dao.SysUser.Columns().DeletedAt)
+	if isEmailContact(loginName) {
+		mod = mod.Where(dao.SysUser.Columns().Email, loginName)
+	} else if isPhoneContact(loginName) {
+		mod = mod.Where(dao.SysUser.Columns().Phonenumber, loginName)
+	} else {
+		mod = mod.Where(dao.SysUser.Columns().UserName, loginName)
+	}
+	if err = mod.Scan(&user); err != nil {
+		return nil, err
+	}
+	return user, nil
+}
+
+// checkLoginUserStatus 密码校验通过后再判断账号状态。
+func checkLoginUserStatus(user *entity.SysUser) error {
+	if user == nil {
+		return gerror.NewCode(consts.CodeUserPasswordError, "账号或密码错误")
+	}
+	switch user.Status {
+	case consts.SysUserStatusDisable:
+		return gerror.NewCode(consts.CodeUserDisabled, "账号已禁用")
+	case consts.SysUserStatusLocked:
+		return gerror.NewCode(consts.CodeUserLocked, "账号已锁定")
+	case consts.SysUserStatusExpired:
+		return gerror.NewCode(consts.CodeUserExpired, "账号已过期")
+	case consts.SysUserStatusDeleted:
+		return gerror.NewCode(consts.CodeUserDeleted, "账号已删除")
+	}
+	return nil
 }
 
 // 根据用户ID获取用户信息
@@ -220,6 +264,10 @@ func (l *sSysUser) GetUserById(ctx context.Context, id int64) (user *model.SysUs
 	}
 	if user == nil {
 		return nil, gerror.NewCode(consts.CodeUserNotFound, "用户不存在")
+	}
+	// 兜底：deleted_at 未同步写入的脏数据，状态为已删除时同样拒绝。
+	if user.Status == consts.SysUserStatusDeleted {
+		return nil, gerror.NewCode(consts.CodeUserDeleted, "用户已删除")
 	}
 	// 获取用户角色
 	userRoles := make([]*entity.SysUserRole, 0)
@@ -1249,12 +1297,45 @@ func registerCodeCacheKey(tenantId string, contact string) string {
 	return fmt.Sprintf("system:register:code:%s:%s", tenantId, strings.ToLower(strings.TrimSpace(contact)))
 }
 
+func registerCodeTryCacheKey(tenantId string, contact string) string {
+	return fmt.Sprintf(consts.KeyRegisterCodeTry, tenantId, utility.Md5(strings.ToLower(strings.TrimSpace(contact))))
+}
+
+// verifyRegisterCode 校验短信/邮箱验证码：一次性消费，失败最多 5 次后作废。
+func (l *sSysUser) verifyRegisterCode(ctx context.Context, tenantId, contact, code string) error {
+	codeKey := registerCodeCacheKey(tenantId, contact)
+	cacheValue, err := mcache.Get(ctx, codeKey)
+	cacheCode := gconv.String(cacheValue)
+	if err != nil || cacheCode == "" {
+		return gerror.NewCode(consts.CodeCaptchaError, "验证码已失效")
+	}
+	if subtle.ConstantTimeCompare([]byte(cacheCode), []byte(strings.TrimSpace(code))) != 1 {
+		tryKey := registerCodeTryCacheKey(tenantId, contact)
+		tryValue, _ := mcache.Get(ctx, tryKey)
+		tries := gconv.Int(tryValue) + 1
+		if tries >= registerCodeTryLimit {
+			_ = mcache.Remove(ctx, codeKey)
+			_ = mcache.Remove(ctx, tryKey)
+			return gerror.NewCode(consts.CodeCaptchaError, "验证码已失效，请重新获取")
+		}
+		_ = mcache.Set(ctx, tryKey, tries, registerCodeTryTTL)
+		return gerror.NewCode(consts.CodeCaptchaError, "验证码错误")
+	}
+	_ = mcache.Remove(ctx, codeKey)
+	_ = mcache.Remove(ctx, registerCodeTryCacheKey(tenantId, contact))
+	return nil
+}
+
 func userContactCodeCacheKey(userId int64, contact string) string {
 	return fmt.Sprintf("system:user:contact:code:%d:%s", userId, strings.ToLower(strings.TrimSpace(contact)))
 }
 
 func registerCodeDailyCountKey(tenantId string, contact string) string {
 	return fmt.Sprintf("system:register:code:daily:%s:%s:%s", tenantId, strings.ToLower(strings.TrimSpace(contact)), time.Now().Format("20060102"))
+}
+
+func registerCodeIpCountKey(ip string) string {
+	return fmt.Sprintf("system:register:code:ip:%s:%s", ip, time.Now().Format("2006010215"))
 }
 
 func registerCodeDailyLimitTTL() time.Duration {
@@ -1319,7 +1400,7 @@ func sendRegisterSmsCode(ctx context.Context, contact string, code string) error
 		return gerror.Wrap(err, "短信验证码配置错误")
 	}
 	if strings.TrimSpace(cfg.URL) == "" {
-		g.Log().Infof(ctx, "注册短信验证码发送接口未配置，跳过真实发送 contact=%s code=%s", maskRegisterContact(contact), code)
+		g.Log().Infof(ctx, "注册短信验证码发送接口未配置，跳过真实发送 contact=%s", maskRegisterContact(contact))
 		return nil
 	}
 	method := strings.ToUpper(strings.TrimSpace(cfg.Method))
@@ -1358,7 +1439,7 @@ func sendRegisterEmailCode(ctx context.Context, contact string, code string) err
 		return gerror.Wrap(err, "邮件验证码配置错误")
 	}
 	if strings.TrimSpace(cfg.Host) == "" || strings.TrimSpace(cfg.Username) == "" {
-		g.Log().Infof(ctx, "注册邮件SMTP未配置，跳过真实发送 contact=%s code=%s", maskRegisterContact(contact), code)
+		g.Log().Infof(ctx, "注册邮件SMTP未配置，跳过真实发送 contact=%s", maskRegisterContact(contact))
 		return nil
 	}
 	if cfg.Port == 0 {
@@ -1435,6 +1516,15 @@ func (l *sSysUser) SendRegisterCode(ctx context.Context, param *model.SysUserReg
 	if err = service.SysCaptcha().VerifyCaptcha(ctx, param.CaptchaID, param.CaptchaValue); err != nil {
 		return err
 	}
+	ip := utility.GetClientIp(ctx)
+	if ip == "" {
+		ip = "unknown"
+	}
+	ipCountKey := registerCodeIpCountKey(ip)
+	ipCountValue, _ := mcache.Get(ctx, ipCountKey)
+	if gconv.Int(ipCountValue) >= registerCodeIpLimit {
+		return gerror.New("验证码发送过于频繁，请稍后再试")
+	}
 	dailyCountKey := registerCodeDailyCountKey(param.TenantId, param.Contact)
 	dailyCountValue, err := mcache.Get(ctx, dailyCountKey)
 	if err == nil && gconv.Int(dailyCountValue) >= registerCodeDailyLimit {
@@ -1454,6 +1544,9 @@ func (l *sSysUser) SendRegisterCode(ctx context.Context, param *model.SysUserReg
 		return err
 	}
 	if err = mcache.Set(ctx, dailyCountKey, gconv.Int(dailyCountValue)+1, registerCodeDailyLimitTTL()); err != nil {
+		return err
+	}
+	if err = mcache.Set(ctx, ipCountKey, gconv.Int(ipCountValue)+1, registerCodeIpTTL); err != nil {
 		return err
 	}
 	return nil
@@ -1490,24 +1583,16 @@ func (l *sSysUser) Register(ctx context.Context, param *model.SysUserRegisterMod
 	if param.Password != param.ConfirmPassword {
 		return gerror.New("两次输入的密码不一致")
 	}
-	if param.Code != "" {
-		if !isPhoneContact(param.Contact) && !isEmailContact(param.Contact) {
-			return gerror.New("请输入正确的手机号或邮箱")
-		}
-		cacheValue, err := mcache.Get(ctx, registerCodeCacheKey(param.TenantId, param.Contact))
-		cacheCode := gconv.String(cacheValue)
-		if err != nil || cacheCode == "" {
-			return gerror.NewCode(consts.CodeCaptchaError, "验证码已失效")
-		}
-		if cacheCode != param.Code {
-			return gerror.NewCode(consts.CodeCaptchaError, "验证码错误")
-		}
-	} else if param.CaptchaID != "" || param.CaptchaValue != "" {
-		if err = service.SysCaptcha().VerifyCaptcha(ctx, param.CaptchaID, param.CaptchaValue); err != nil {
-			return err
-		}
-	} else {
-		return gerror.NewCode(consts.CodeCaptchaError, "验证码不能为空")
+	// 注册必须提供短信/邮箱验证码；图形验证码只用于“发送验证码”前置校验，
+	// 不能单独作为建号凭据（否则匿名请求可绕过手机号/邮箱归属校验）。
+	if strings.TrimSpace(param.Code) == "" {
+		return gerror.NewCode(consts.CodeCaptchaError, "请输入短信或邮箱验证码")
+	}
+	if !isPhoneContact(param.Contact) && !isEmailContact(param.Contact) {
+		return gerror.New("请输入正确的手机号或邮箱")
+	}
+	if err = l.verifyRegisterCode(ctx, param.TenantId, param.Contact, param.Code); err != nil {
+		return err
 	}
 
 	// 检查是否开启用户注册功能
@@ -1661,9 +1746,7 @@ func (l *sSysUser) Register(ctx context.Context, param *model.SysUserRegisterMod
 			g.Log().Error(ctx, "新增注册用户默认角色失败", err)
 		}
 	}
-	if param.Code != "" {
-		_, _ = mcache.Instance().Remove(ctx, registerCodeCacheKey(param.TenantId, param.Contact))
-	}
+	// 验证码在 verifyRegisterCode 中已一次性消费，这里不再重复处理。
 	return nil
 }
 
@@ -1711,7 +1794,10 @@ func (l *sSysUser) Status(ctx context.Context, param *model.SysUserStatusParam) 
 
 // 批量查询用户迷你信息
 func (l *sSysUser) BatchGetUserMiniInfo(ctx context.Context, userIds []int64) (users []*model.SysUserMiniModel, err error) {
-	err = dao.SysUser.Ctx(ctx).WhereIn(dao.SysUser.Columns().UserId, userIds).Scan(&users)
+	err = dao.SysUser.Ctx(ctx).
+		WhereIn(dao.SysUser.Columns().UserId, userIds).
+		WhereNull(dao.SysUser.Columns().DeletedAt).
+		Scan(&users)
 	if err != nil {
 		return nil, err
 	}

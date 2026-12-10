@@ -139,7 +139,8 @@ server {
         proxy_pass http://127.0.0.1:8199;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        # 覆盖而不是追加：避免客户端自带 X-Forwarded-For 被应用误信
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 
@@ -153,6 +154,10 @@ server {
     }
 }
 ```
+
+> 如果使用反向代理，需要在 `server.trustedProxies` 中填入反代地址（IP 或 CIDR，例如
+> `["127.0.0.1/32"]`），应用才会采用 `X-Real-IP`；未配置时一律以 TCP 连接来源为准，
+> 客户端伪造 `X-Forwarded-For` 不会生效。
 
 ## 更新版本
 

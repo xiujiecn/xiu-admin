@@ -13,6 +13,7 @@ import (
 	"xiuadmin/internal/consts"
 	"xiuadmin/internal/dao"
 	"xiuadmin/internal/library/contexts"
+	"xiuadmin/internal/library/errorx"
 	"xiuadmin/internal/library/mcache"
 	"xiuadmin/internal/model"
 	"xiuadmin/internal/model/entity"
@@ -123,7 +124,7 @@ func (s *sSysOperLog) AnalysisLog(ctx context.Context) (data *model.SysOperLogAd
 		code = gerror.Code(erro)
 		message = gjson.New(g.Map{
 			"code":    code,
-			"message": erro.Error(),
+			"message": errorx.SafeMessage(erro),
 		}).String()
 		message = truncateOperLogText(message)
 	} else {

@@ -639,8 +639,11 @@ func (l *sSysQrcode) QrcodeScanCallback(ctx context.Context, param *model.Qrcode
 			g.Redis().HSet(ctx, redisKey, updateMap)
 
 			user := &entity.SysUser{}
-			// 查询用户信息
-			err = dao.SysUser.Ctx(ctx).Where(dao.SysUser.Columns().UserId, gconv.Int64(userId)).Scan(&user)
+			// 查询用户信息（排除已软删除账号，避免为已删除用户建立绑定关系）
+			err = dao.SysUser.Ctx(ctx).
+				Where(dao.SysUser.Columns().UserId, gconv.Int64(userId)).
+				WhereNull(dao.SysUser.Columns().DeletedAt).
+				Scan(&user)
 			if err != nil {
 				g.Log().Errorf(ctx, "查询用户信息失败, 错误: %v", err)
 				return gerror.New("查询用户信息失败")

@@ -29,6 +29,12 @@ server:
   # 文件上传配置
   maxHeaderBytes:    "20KB"
   clientMaxBodySize: "200MB"
+  # 可信反向代理列表（IP 或 CIDR）。为空时只认 TCP RemoteAddr，完全忽略
+  # X-Forwarded-For/X-Real-IP；只有请求来自这里配置的代理时，才采用代理写入的 X-Real-IP。
+  trustedProxies: [ ]
+  # 允许跨域访问的来源域名（不要带协议，可含端口，如 admin.example.com）。
+  # 为空表示不下发 CORS 响应头，仅允许同源访问。
+  allowedDomains: [ ]
 
 # 日志配置
 logger:

@@ -15,8 +15,10 @@ import (
 	"xiuadmin/internal/dao"
 	"xiuadmin/internal/library/bcache"
 	"xiuadmin/internal/library/contexts"
+	"xiuadmin/internal/library/errorx"
 	"xiuadmin/internal/library/event"
 	"xiuadmin/internal/model"
+	"xiuadmin/internal/model/entity"
 	"xiuadmin/internal/model/request"
 	"xiuadmin/internal/service"
 	"xiuadmin/utility"
@@ -42,34 +44,42 @@ func init() {
 }
 
 func (s *sSysAuth) Login(ctx context.Context, param *model.LoginParams) (res *model.LoginUserOut, token string, err error) {
-	ip := g.RequestFromCtx(ctx).GetClientIp()
+	ip := utility.GetClientIp(ctx)
 	logininfor := &model.SysLogininforAddModel{
-		TenantId:      param.TenantId,
-		UserName:      param.Username,
-		ClientKey:     "web",
-		DeviceType:    "web",
-		Ipaddr:        ip,
-		LoginLocation: utility.GetCityByIp(ip),
-		Browser:       utility.GetBrowser(ctx),
-		Os:            utility.GetOs(ctx),
-		Status:        "0",
-		Msg:           "登录成功",
-		LoginTime:     gtime.Now(),
+		TenantId:   param.TenantId,
+		UserName:   strings.TrimSpace(param.Username),
+		ClientKey:  "web",
+		DeviceType: "web",
+		Ipaddr:     ip,
+		Browser:    utility.GetBrowser(ctx),
+		Os:         utility.GetOs(ctx),
+		Status:     "0",
+		Msg:        "登录成功",
+		LoginTime:  gtime.Now(),
+	}
+	// 登录限速先于验证码校验：已经触发阈值的来源不再消耗验证码/口令校验资源。
+	if err = s.checkLoginRate(ctx, param.TenantId, param.Username, ip); err != nil {
+		g.Log().Warningf(ctx, "sSysAuth.Login blocked by rate limit, tenantId: %s, username: %s, ip: %s", param.TenantId, param.Username, ip)
+		return nil, "", err
 	}
 	// 验证验证码
 	err = service.SysCaptcha().VerifyCaptcha(ctx, param.CaptchaID, param.CaptchaValue)
 	if err != nil {
 		logininfor.Status = "1"
-		logininfor.Msg = err.Error()
-		return nil, "", err
+		logininfor.Msg = errorx.SafeMessage(err)
+		addLogininforAsync(ctx, logininfor)
+		// 验证码失败只累加来源 IP，避免第三方用错误验证码锁死他人账号。
+		return nil, "", s.recordLoginFailure(ctx, param.TenantId, ip, param.Username, false, err)
 	}
 	// 获取用户信息
 	user, err := service.SysUser().GetUserByUsernameAndPassword(ctx, param.TenantId, param.Username, param.Password)
 	if err != nil {
 		logininfor.Status = "1"
-		logininfor.Msg = err.Error()
-		return nil, "", err
+		logininfor.Msg = errorx.SafeMessage(err)
+		addLogininforAsync(ctx, logininfor)
+		return nil, "", s.recordLoginFailure(ctx, param.TenantId, ip, param.Username, true, err)
 	}
+	s.clearLoginFail(ctx, param.TenantId, param.Username, ip)
 	userOut := &model.LoginUserOut{
 		ID:       user.UserId,
 		Username: user.UserName,
@@ -99,7 +109,8 @@ func (s *sSysAuth) Login(ctx context.Context, param *model.LoginParams) (res *mo
 	claims, token, err := s.GenerateToken(ctx, userOut)
 	if err != nil {
 		logininfor.Status = "1"
-		logininfor.Msg = err.Error()
+		logininfor.Msg = errorx.SafeMessage(err)
+		addLogininforAsync(ctx, logininfor)
 		return nil, "", err
 	}
 
@@ -109,6 +120,8 @@ func (s *sSysAuth) Login(ctx context.Context, param *model.LoginParams) (res *mo
 
 	// 保存登录日志
 	go func() {
+		// 归属地查询是外呼，必须放到异步日志链路，不能阻塞登录。
+		logininfor.LoginLocation = utility.GetCityByIp(logininfor.Ipaddr)
 		id, err := service.SysLogininfor().AddLogininfor(ctx, logininfor)
 		if err != nil {
 			return
@@ -123,7 +136,7 @@ func (s *sSysAuth) Login(ctx context.Context, param *model.LoginParams) (res *mo
 			ClientKey:     "web",
 			DeviceType:    "web",
 			Ipaddr:        ip,
-			LoginLocation: utility.GetCityByIp(ip),
+			LoginLocation: logininfor.LoginLocation,
 			Browser:       utility.GetBrowser(ctx),
 			Os:            utility.GetOs(ctx),
 			Token:         token,
@@ -133,6 +146,92 @@ func (s *sSysAuth) Login(ctx context.Context, param *model.LoginParams) (res *mo
 	}()
 	event.EventsInstance().Emit(ctx, consts.EventKeyUserLogin, user.UserId)
 	return userOut, token, nil
+}
+
+// checkLoginRate 在验证码/密码校验前检查登录失败锁定。
+func (s *sSysAuth) checkLoginRate(ctx context.Context, tenantId, username, ip string) error {
+	if ip == "" {
+		ip = "unknown"
+	}
+	ipCount, err := bcache.GetLoginFail(ctx, bcache.LoginFailIpKey(ip))
+	if err != nil {
+		g.Log().Errorf(ctx, "sSysAuth.checkLoginRate GetLoginFail(ip) failed, ip: %s, error: %v", ip, err)
+		return gerror.New("服务暂不可用，请稍后重试")
+	}
+	if ipCount >= bcache.LoginFailIpLimit {
+		return gerror.NewCode(consts.CodeLoginTooMany, consts.CodeLoginTooMany.Message())
+	}
+	accountKey := bcache.LoginFailAccountKey(tenantId, username, ip)
+	accountCount, err := bcache.GetLoginFail(ctx, accountKey)
+	if err != nil {
+		g.Log().Errorf(ctx, "sSysAuth.checkLoginRate GetLoginFail(account) failed, key: %s, error: %v", accountKey, err)
+		return gerror.New("服务暂不可用，请稍后重试")
+	}
+	if accountCount >= bcache.LoginFailAccountLimit {
+		return gerror.NewCode(consts.CodeLoginTooMany, consts.CodeLoginTooMany.Message())
+	}
+	return nil
+}
+
+// recordLoginFailure 记录一次失败尝试；countAccount=false 时只累加来源 IP。
+// 返回的 error 供登录接口直接响应；达到阈值时统一转为 10016。
+func (s *sSysAuth) recordLoginFailure(ctx context.Context, tenantId, ip, username string, countAccount bool, cause error) error {
+	if ip == "" {
+		ip = "unknown"
+	}
+	limitHit := false
+	if countAccount && strings.TrimSpace(username) != "" {
+		count, err := bcache.IncrLoginFail(ctx, bcache.LoginFailAccountKey(tenantId, username, ip), bcache.LoginFailAccountWindow)
+		if err != nil {
+			g.Log().Errorf(ctx, "sSysAuth.recordLoginFailure IncrLoginFail(account) failed, error: %v", err)
+			return gerror.New("服务暂不可用，请稍后重试")
+		}
+		if count >= bcache.LoginFailAccountLimit {
+			limitHit = true
+		}
+	}
+	count, err := bcache.IncrLoginFail(ctx, bcache.LoginFailIpKey(ip), bcache.LoginFailIpWindow)
+	if err != nil {
+		g.Log().Errorf(ctx, "sSysAuth.recordLoginFailure IncrLoginFail(ip) failed, error: %v", err)
+		return gerror.New("服务暂不可用，请稍后重试")
+	}
+	if count >= bcache.LoginFailIpLimit {
+		limitHit = true
+	}
+	if limitHit {
+		return gerror.NewCode(consts.CodeLoginTooMany, consts.CodeLoginTooMany.Message())
+	}
+	return cause
+}
+
+// addLogininforAsync 异步写登录日志；归属地查询放到这里，避免阻塞登录。
+func addLogininforAsync(ctx context.Context, info *model.SysLogininforAddModel) {
+	if info == nil {
+		return
+	}
+	infoCopy := *info
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				g.Log().Errorf(ctx, "addLogininforAsync panic: %v", r)
+			}
+		}()
+		infoCopy.LoginLocation = utility.GetCityByIp(infoCopy.Ipaddr)
+		if _, err := service.SysLogininfor().AddLogininfor(context.Background(), &infoCopy); err != nil {
+			g.Log().Warningf(ctx, "addLogininforAsync AddLogininfor failed, error: %v", err)
+		}
+	}()
+}
+
+// clearLoginFail 登录成功后清理账号+IP 计数；来源 IP 计数保留到窗口自然过期，
+// 避免攻击者用一个自有账号反复重置 IP 维度的爆破痕迹。
+func (s *sSysAuth) clearLoginFail(ctx context.Context, tenantId, username, ip string) {
+	if ip == "" {
+		ip = "unknown"
+	}
+	if err := bcache.ClearLoginFail(ctx, bcache.LoginFailAccountKey(tenantId, username, ip)); err != nil {
+		g.Log().Warningf(ctx, "sSysAuth.clearLoginFail ClearLoginFail(account) failed, error: %v", err)
+	}
 }
 
 // 生成Token
@@ -245,13 +344,64 @@ func (s *sSysAuth) ParseToken(ctx context.Context, token string) (claims *model.
 	if cacheToken == "" || cacheToken != token {
 		return nil, errors.New("登录状态已失效，请重新登录")
 	}
+	// 登录态二次校验：账号被删除/停用而吊销缓存未覆盖（如直接改库、吊销写缓存失败）时，
+	// 旧 token 仍可能在有效期内继续访问；这里按短 TTL 缓存校验账号状态，异常一律失效。
+	if err = s.checkUserState(ctx, baseClaims.ID); err != nil {
+		return nil, err
+	}
 	return t.Claims.(*model.CustomClaims), nil
+}
+
+// sysAuthUserStateCacheTTL 用户状态缓存时长：直接改库等绕过吊销流程的变更最迟在该时长内生效。
+const sysAuthUserStateCacheTTL = 60 * time.Second
+
+// checkUserState 校验用户当前是否仍可登录（未删除且状态正常）。
+// 状态变更/删除会通过 RevokeUserTokens 主动清理缓存，避免等待 TTL。
+func (s *sSysAuth) checkUserState(ctx context.Context, userId int64) error {
+	if userId <= 0 {
+		return errors.New("登录状态已失效，请重新登录")
+	}
+	status, err := bcache.GetSysAuthUserState(ctx, userId)
+	if err != nil {
+		g.Log().Errorf(ctx, "sSysAuth.checkUserState GetSysAuthUserState failed, userId: %d, error: %v", userId, err)
+		return err
+	}
+	if status == "" {
+		var user *entity.SysUser
+		err = dao.SysUser.Ctx(ctx).
+			Where(dao.SysUser.Columns().UserId, userId).
+			WhereNull(dao.SysUser.Columns().DeletedAt).
+			Fields(dao.SysUser.Columns().Status).
+			Scan(&user)
+		if err != nil {
+			return err
+		}
+		if user == nil {
+			status = consts.SysUserStatusDeleted
+		} else if user.Status == "" {
+			// 历史脏数据：登录查询未拦截空状态，这里与登录口径保持一致。
+			status = consts.SysUserStatusNormal
+		} else {
+			status = user.Status
+		}
+		if cacheErr := bcache.SetSysAuthUserState(ctx, userId, status, sysAuthUserStateCacheTTL); cacheErr != nil {
+			g.Log().Warningf(ctx, "sSysAuth.checkUserState SetSysAuthUserState failed, userId: %d, error: %v", userId, cacheErr)
+		}
+	}
+	if status != consts.SysUserStatusNormal {
+		return errors.New("登录状态已失效，请重新登录")
+	}
+	return nil
 }
 
 // 吊销用户全部已签发Token
 func (s *sSysAuth) RevokeUserTokens(ctx context.Context, userId int64) (err error) {
 	if userId <= 0 {
 		return gerror.NewCode(gcode.CodeMissingParameter, "用户ID不能为空")
+	}
+	// 状态缓存与吊销时间戳一起失效，状态变更后下一次请求立即重新校验。
+	if cacheErr := bcache.DelSysAuthUserState(ctx, userId); cacheErr != nil {
+		g.Log().Warningf(ctx, "sSysAuth.RevokeUserTokens DelSysAuthUserState failed, userId: %d, error: %v", userId, cacheErr)
 	}
 	ttl := 8 * 24 * time.Hour
 	if et, parseErr := utility.ParseDuration(g.Cfg().MustGet(ctx, "jwt.expiresTime", "7d").String()); parseErr == nil && et > 0 {
@@ -421,19 +571,18 @@ func (s *sSysAuth) LoginByOpenId(ctx context.Context, social *model.SysSocialLis
 		g.Log().Warningf(ctx, "sSysAuth.LoginByOpenId binding not found, userId: %d, openId: %s, source: %s", user.UserId, social.OpenId, social.Source)
 		return nil, "", gerror.NewCode(consts.CodeNoPermission, "该微信未绑定此账号")
 	}
-	ip := g.RequestFromCtx(ctx).GetClientIp()
+	ip := utility.GetClientIp(ctx)
 	logininfor := &model.SysLogininforAddModel{
-		TenantId:      social.User.TenantId,
-		UserName:      social.User.UserName,
-		ClientKey:     "web",
-		DeviceType:    "web",
-		Ipaddr:        ip,
-		LoginLocation: utility.GetCityByIp(ip),
-		Browser:       utility.GetBrowser(ctx),
-		Os:            utility.GetOs(ctx),
-		Status:        "0",
-		Msg:           "登录成功",
-		LoginTime:     gtime.Now(),
+		TenantId:   social.User.TenantId,
+		UserName:   social.User.UserName,
+		ClientKey:  "web",
+		DeviceType: "web",
+		Ipaddr:     ip,
+		Browser:    utility.GetBrowser(ctx),
+		Os:         utility.GetOs(ctx),
+		Status:     "0",
+		Msg:        "登录成功",
+		LoginTime:  gtime.Now(),
 	}
 	userOut := &model.LoginUserOut{
 		ID:       user.UserId,
@@ -464,7 +613,7 @@ func (s *sSysAuth) LoginByOpenId(ctx context.Context, social *model.SysSocialLis
 	claims, token, err := s.GenerateToken(ctx, userOut)
 	if err != nil {
 		logininfor.Status = "1"
-		logininfor.Msg = err.Error()
+		logininfor.Msg = errorx.SafeMessage(err)
 		return nil, "", err
 	}
 
@@ -474,6 +623,7 @@ func (s *sSysAuth) LoginByOpenId(ctx context.Context, social *model.SysSocialLis
 
 	// 保存登录日志
 	go func() {
+		logininfor.LoginLocation = utility.GetCityByIp(logininfor.Ipaddr)
 		id, err := service.SysLogininfor().AddLogininfor(ctx, logininfor)
 		if err != nil {
 			return
@@ -488,7 +638,7 @@ func (s *sSysAuth) LoginByOpenId(ctx context.Context, social *model.SysSocialLis
 			ClientKey:     "web",
 			DeviceType:    "web",
 			Ipaddr:        ip,
-			LoginLocation: utility.GetCityByIp(ip),
+			LoginLocation: logininfor.LoginLocation,
 			Browser:       utility.GetBrowser(ctx),
 			Os:            utility.GetOs(ctx),
 			Token:         token,

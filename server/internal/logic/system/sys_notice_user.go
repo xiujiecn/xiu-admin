@@ -120,14 +120,27 @@ func (s *sSysNoticeUser) Export(ctx context.Context, in *model.SysNoticeUserList
 // Edit 修改/新增用户通知公告表
 func (s *sSysNoticeUser) Edit(ctx context.Context, in *model.SysNoticeUserEditParam) (err error) {
 	return g.DB().Transaction(ctx, func(ctx context.Context, tx gdb.TX) (err error) {
+		currUserId := contexts.GetUserId(ctx)
 
-		// 修改
+		// 修改：只能改自己的通知，且不允许改归属（tenant_id/user_id 已从更新白名单剔除）。
 		if in.Id > 0 {
-			in.UpdatedBy = contexts.GetUserId(ctx)
+			exists, countErr := s.Model(ctx).
+				WherePri(in.Id).
+				Where(dao.SysNoticeUser.Columns().UserId, currUserId).
+				Count()
+			if countErr != nil {
+				return countErr
+			}
+			if exists == 0 {
+				return gerror.NewCode(consts.CodeNoPermission, "通知不存在或无权操作")
+			}
+			in.UpdatedBy = currUserId
 			in.UpdatedAt = gtime.Now()
 			if _, err = s.Model(ctx).
 				Fields(model.SysNoticeUserUpdateFields{}).
-				WherePri(in.Id).Data(in).Update(); err != nil {
+				WherePri(in.Id).
+				Where(dao.SysNoticeUser.Columns().UserId, currUserId).
+				Data(in).Update(); err != nil {
 				err = gerror.Wrap(err, "修改用户通知公告表失败，请稍后重试！")
 			}
 			return
@@ -136,7 +149,7 @@ func (s *sSysNoticeUser) Edit(ctx context.Context, in *model.SysNoticeUserEditPa
 		// 新增
 		in.TenantId = contexts.GetTenantId(ctx)
 		in.CreatedDept = contexts.GetDeptId(ctx)
-		in.CreatedBy = contexts.GetUserId(ctx)
+		in.CreatedBy = currUserId
 		in.CreatedAt = gtime.Now()
 		if _, err = s.Model(ctx, &handler.Option{FilterAuth: false}).
 			Fields(model.SysNoticeUserInsertFields{}).
@@ -149,45 +162,80 @@ func (s *sSysNoticeUser) Edit(ctx context.Context, in *model.SysNoticeUserEditPa
 
 // Delete 删除用户通知公告表
 func (s *sSysNoticeUser) Delete(ctx context.Context, in *model.SysNoticeUserDeleteParam) (err error) {
-
-	if _, err = s.Model(ctx).WherePri(in.Id).Unscoped().Delete(); err != nil {
-		err = gerror.Wrap(err, "删除用户通知公告表失败，请稍后重试！")
-		return
+	result, err := s.Model(ctx).
+		WherePri(in.Id).
+		Where(dao.SysNoticeUser.Columns().UserId, contexts.GetUserId(ctx)).
+		Unscoped().Delete()
+	if err != nil {
+		return gerror.Wrap(err, "删除用户通知公告表失败，请稍后重试！")
 	}
-	return
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return gerror.NewCode(consts.CodeNoPermission, "通知不存在或无权操作")
+	}
+	return nil
 }
 
 // View 获取用户通知公告表指定信息
 func (s *sSysNoticeUser) View(ctx context.Context, in *model.SysNoticeUserViewParam) (res *model.SysNoticeUserViewModel, err error) {
-	if err = s.Model(ctx).WherePri(in.Id).Hook(hook.MemberSummary).Scan(&res); err != nil {
-		err = gerror.Wrap(err, "获取用户通知公告表信息，请稍后重试！")
-		return
+	if err = s.Model(ctx).
+		WherePri(in.Id).
+		Where(dao.SysNoticeUser.Columns().UserId, contexts.GetUserId(ctx)).
+		Hook(hook.MemberSummary).Scan(&res); err != nil {
+		return nil, gerror.Wrap(err, "获取用户通知公告表信息，请稍后重试！")
+	}
+	if res == nil || res.Id == 0 {
+		return nil, gerror.NewCode(consts.CodeNoPermission, "通知不存在或无权查看")
 	}
 	return
 }
 
 // Status 更新用户通知公告表状态
 func (s *sSysNoticeUser) Status(ctx context.Context, in *model.SysNoticeUserStatusParam) (err error) {
-	if _, err = s.Model(ctx).WherePri(in.Id).Data(g.Map{
-		dao.SysNoticeUser.Columns().Status:    in.Status,
-		dao.SysNoticeUser.Columns().UpdatedBy: contexts.GetUserId(ctx),
-	}).Update(); err != nil {
-		err = gerror.Wrap(err, "更新用户通知公告表状态失败，请稍后重试！")
-		return
+	result, err := s.Model(ctx).
+		WherePri(in.Id).
+		Where(dao.SysNoticeUser.Columns().UserId, contexts.GetUserId(ctx)).
+		Data(g.Map{
+			dao.SysNoticeUser.Columns().Status:    in.Status,
+			dao.SysNoticeUser.Columns().UpdatedBy: contexts.GetUserId(ctx),
+		}).Update()
+	if err != nil {
+		return gerror.Wrap(err, "更新用户通知公告表状态失败，请稍后重试！")
 	}
-	return
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	// 状态未变化时 RowsAffected 可能为 0：先确认记录归属，再判断是否更新。
+	if affected == 0 {
+		exists, countErr := s.Model(ctx).
+			WherePri(in.Id).
+			Where(dao.SysNoticeUser.Columns().UserId, contexts.GetUserId(ctx)).
+			Count()
+		if countErr != nil {
+			return countErr
+		}
+		if exists == 0 {
+			return gerror.NewCode(consts.CodeNoPermission, "通知不存在或无权操作")
+		}
+	}
+	return nil
 }
 
 // Read 已读
 func (s *sSysNoticeUser) Read(ctx context.Context, in *model.SysNoticeUserReadParam) (err error) {
-
-	if _, err = s.Model(ctx).WherePri(in.Ids).Data(g.Map{
-		dao.SysNoticeUser.Columns().IsRead:    1,
-		dao.SysNoticeUser.Columns().UpdatedBy: contexts.GetUserId(ctx),
-		dao.SysNoticeUser.Columns().UpdatedAt: gtime.Now(),
-	}).Update(); err != nil {
-		err = gerror.Wrap(err, "更新用户通知公告表状态失败，请稍后重试！")
-		return
+	if _, err = s.Model(ctx).
+		WherePri(in.Ids).
+		Where(dao.SysNoticeUser.Columns().UserId, contexts.GetUserId(ctx)).
+		Data(g.Map{
+			dao.SysNoticeUser.Columns().IsRead:    1,
+			dao.SysNoticeUser.Columns().UpdatedBy: contexts.GetUserId(ctx),
+			dao.SysNoticeUser.Columns().UpdatedAt: gtime.Now(),
+		}).Update(); err != nil {
+		return gerror.Wrap(err, "更新用户通知公告表状态失败，请稍后重试！")
 	}
-	return
+	return nil
 }

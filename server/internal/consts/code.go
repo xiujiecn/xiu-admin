@@ -38,4 +38,6 @@ var (
 	CodeNoPermission = gcode.New(10014, "没有权限", nil)
 	// 无效Token
 	CodeInvalidToken = gcode.New(10015, "无效Token", nil)
+	// 登录尝试过多
+	CodeLoginTooMany = gcode.New(10016, "登录尝试过多，请15分钟后再试", nil)
 )

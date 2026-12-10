@@ -22,6 +22,7 @@ import (
 	"xiuadmin/internal/consts"
 	"xiuadmin/internal/library/bcache"
 	"xiuadmin/internal/library/contexts"
+	"xiuadmin/internal/library/errorx"
 	"xiuadmin/internal/library/mcache"
 	"xiuadmin/internal/model"
 	"xiuadmin/internal/packed/response"
@@ -79,7 +80,9 @@ func (m *sMiddleware) ResponseHandler(r *ghttp.Request) {
 		if code == gcode.CodeNil {
 			code = gcode.CodeInternalError
 		}
-		response.JsonExit(r, code.Code(), err.Error())
+		// 完整错误（含 SQL/参数/堆栈）只写服务端日志，响应只下发安全文案。
+		g.Log().Errorf(r.GetCtx(), "request failed, path: %s, code: %d, error: %+v", r.URL.Path, code.Code(), err)
+		response.JsonExit(r, code.Code(), errorx.SafeMessage(err))
 	} else {
 		response.Json(r, code.Code(), "", res)
 	}
@@ -113,14 +116,18 @@ func (s *sMiddleware) CORS(r *ghttp.Request) {
 		r.Middleware.Next()
 		return
 	}
-	corsOptions := r.Response.DefaultCORSOptions()
 	corsConfig := g.Cfg().MustGet(context.Background(), "server.allowedDomains").Strings()
+	// 未配置白名单时不下发任何 CORS 头：同源部署不需要跨域；
+	// 不能退回 GoFrame 的 CORSDefault（会回显任意 Origin 且 Allow-Credentials: true）。
 	if len(corsConfig) == 0 {
-		r.Response.CORSDefault()
-	} else {
-		corsOptions.AllowDomain = corsConfig
-		r.Response.CORS(corsOptions)
+		r.Middleware.Next()
+		return
 	}
+	corsOptions := r.Response.DefaultCORSOptions()
+	corsOptions.AllowDomain = corsConfig
+	// 前端通过 Authorization 头传 token，不使用 Cookie，无需允许携带凭证。
+	corsOptions.AllowCredentials = ""
+	r.Response.CORS(corsOptions)
 	r.Middleware.Next()
 }
 
@@ -144,7 +151,8 @@ func (s *sMiddleware) Auth(r *ghttp.Request) {
 	tenantId := contexts.GetTenantId(ctx)
 	g.Log().Debugf(ctx, "sMiddleware.Auth userId: %d tenantId: %s method: %s path: %s, ================>>", userId, tenantId, method, path)
 	if userId == 0 {
-		g.Log().Error(ctx, "sMiddleware.Auth userId is 0", "path", path, "clientIp", r.GetClientIp(), "User-Agent", utility.GetUserAgent(ctx), "Authorization", r.Header.Get("Authorization"))
+		// 不打印 Authorization/access_token：无效或过期 token 同样属于凭据，不能落日志。
+		g.Log().Warningf(ctx, "sMiddleware.Auth userId is 0, path: %s, clientIp: %s, userAgent: %s", path, utility.GetClientIp(ctx), utility.GetUserAgent(ctx))
 		response.JsonExit(r, gcode.CodeNotAuthorized.Code(), consts.CodeLoginExpired.Message())
 		// r.Response.WriteStatus(http.StatusUnauthorized)
 		return
@@ -171,7 +179,7 @@ func (s *sMiddleware) Auth(r *ghttp.Request) {
 			return
 		}
 		if token != "" {
-			g.Log().Infof(ctx, "sMiddleware.Auth token is reject, userId: %d, uuid: %s, token: %s", userId, uuid, token)
+			g.Log().Infof(ctx, "sMiddleware.Auth token is reject, userId: %d, uuid: %s", userId, uuid)
 			response.JsonExit(r, gcode.CodeNotAuthorized.Code(), consts.CodeLoginExpired.Message())
 			return
 		}
