@@ -381,6 +381,41 @@ func (l *sSysUser) List(ctx context.Context, page *request.PageInfo, query *mode
 	return users, total, nil
 }
 
+// ListIdsForNotice 获取公告投递目标用户ID，按主键游标分批读取，避免固定单页上限漏掉收件人。
+// deptIds 为空表示当前租户全部用户；返回顺序按 user_id 升序。
+func (l *sSysUser) ListIdsForNotice(ctx context.Context, deptIds []int64) (userIds []int64, err error) {
+	const batchSize = 1000
+	lastUserId := int64(0)
+	for {
+		rows := make([]struct {
+			UserId int64 `orm:"user_id"`
+		}, 0)
+		m := l.Model(ctx).
+			Fields(dao.SysUser.Columns().UserId).
+			WhereNull(dao.SysUser.Table()+"."+dao.SysUser.Columns().DeletedAt).
+			WhereGT(dao.SysUser.Columns().UserId, lastUserId).
+			OrderAsc(dao.SysUser.Columns().UserId).
+			Limit(batchSize)
+		if len(deptIds) > 0 {
+			m = m.WhereIn(dao.SysUser.Columns().DeptId, deptIds)
+		}
+		if err = m.Scan(&rows); err != nil {
+			return nil, err
+		}
+		if len(rows) == 0 {
+			break
+		}
+		for _, row := range rows {
+			userIds = append(userIds, row.UserId)
+			lastUserId = row.UserId
+		}
+		if len(rows) < batchSize {
+			break
+		}
+	}
+	return userIds, nil
+}
+
 // 新增用户
 func (l *sSysUser) AddUser(ctx context.Context, req *model.SysUserAddModel) (data *model.SysUserViewModel, err error) {
 	if req == nil {

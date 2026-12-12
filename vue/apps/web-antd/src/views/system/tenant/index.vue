@@ -170,11 +170,20 @@ function handleMultiDelete() {
 
 async function handleStatusChange(row: SysTenantListData) {
   if(row.id === 1) {
+    // v-model 已先改变开关，这里必须恢复原值。
+    row.status = row.status === '1' ? '0' : '1';
     message.error("PC客户端不允许禁用");
     return;
   }
-  await statusSysTenantApi({ id: row.id, status: row.status }); 
-  await message.success("操作成功")
+  const newStatus = row.status;
+  try {
+    await statusSysTenantApi({ id: row.id, status: newStatus });
+  } catch {
+    // 提交失败恢复开关原值，避免界面状态与服务端不一致。
+    row.status = newStatus === '1' ? '0' : '1';
+    return;
+  }
+  message.success("操作成功");
   await handleRefresh();
 }
 

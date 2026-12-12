@@ -16,7 +16,9 @@ import (
 	"xiuadmin/internal/model/request"
 	"xiuadmin/internal/service"
 
+	"github.com/gogf/gf/v2/errors/gerror"
 	"github.com/gogf/gf/v2/frame/g"
+	"github.com/gogf/gf/v2/os/gtime"
 )
 
 type sSysJobLog struct {
@@ -49,13 +51,7 @@ func (s *sSysJobLog) List(ctx context.Context, query *model.SysJobLogListParam, 
 		db = db.Where(dao.SysJobLog.Columns().Status, query.Status)
 	}
 
-	if query.Start != "" {
-		db = db.WhereGTE(dao.SysJobLog.Columns().StartTime, query.Start)
-	}
-
-	if query.End != "" {
-		db = db.WhereLTE(dao.SysJobLog.Columns().StartTime, query.End)
-	}
+	db = applyDateRange(db, dao.SysJobLog.Columns().StartTime, query.Start, query.End)
 
 	total, err = db.Count()
 	if err != nil {
@@ -90,7 +86,14 @@ func (s *sSysJobLog) Clean(ctx context.Context) error {
 
 // ClearJobLogByDays 清理超过 days 天的任务执行日志，供内置定时任务 clear_job_log_by_days 调用
 func (s *sSysJobLog) ClearJobLogByDays(ctx context.Context, days int) error {
-	_, err := dao.SysJobLog.Ctx(ctx).Delete("to_days(now())-to_days(`start_time`) > ?", days+1)
+	if days <= 0 {
+		return gerror.New("日志保留天数必须大于0")
+	}
+	// 保留最近 days 天（按开始时间精确到时分秒），删除更早的记录。
+	cutoff := gtime.Now().AddDate(0, 0, -days)
+	_, err := dao.SysJobLog.Ctx(ctx).
+		WhereLT(dao.SysJobLog.Columns().StartTime, cutoff).
+		Delete()
 	if err != nil {
 		g.Log().Error(ctx, "sSysJobLog.ClearJobLogByDays error:%v", err)
 	}

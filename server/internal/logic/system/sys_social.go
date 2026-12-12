@@ -64,9 +64,10 @@ func (s *sSysSocial) Delete(ctx context.Context, id int64) (err error) {
 }
 
 func (s *sSysSocial) Create(ctx context.Context, social *model.SysSocialSaveParam) (err error) {
-	g.DB().Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+	// 必须返回事务结果，否则唯一性校验/写入失败仍会向调用方报告成功。
+	return g.DB().Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 		// 查询是否存在
-		exist, err := dao.SysSocial.Ctx(ctx).Where(dao.SysSocial.Columns().OpenId, social.OpenId).Where(dao.SysSocial.Columns().Source, social.Source).Where(dao.SysSocial.Columns().UserId, social.UserId).Exist()
+		exist, err := tx.Model(dao.SysSocial.Table()).Where(dao.SysSocial.Columns().OpenId, social.OpenId).Where(dao.SysSocial.Columns().Source, social.Source).Where(dao.SysSocial.Columns().UserId, social.UserId).Exist()
 		if err != nil {
 			return err
 		}
@@ -76,8 +77,7 @@ func (s *sSysSocial) Create(ctx context.Context, social *model.SysSocialSavePara
 			return gerror.New("绑定信息已存在")
 		}
 
-		_, err = dao.SysSocial.Ctx(ctx).Data(social).OmitEmptyData().Save()
+		_, err = tx.Model(dao.SysSocial.Table()).Data(social).OmitEmptyData().Save()
 		return err
 	})
-	return err
 }

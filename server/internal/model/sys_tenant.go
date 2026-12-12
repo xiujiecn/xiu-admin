@@ -26,7 +26,7 @@ type SysTenantListModel struct {
 	PackageId       int64       `json:"packageId"       orm:"package_id"        description:"租户套餐编号"`
 	ExpireTime      *gtime.Time `json:"expireTime"      orm:"expire_time"       description:"过期时间"`
 	AccountCount    int         `json:"accountCount"    orm:"account_count"     description:"用户数量（-1不限制）"`
-	Status          string      `json:"status"          orm:"status"            description:"租户状态（0正常 1停用）"`
+	Status          string      `json:"status"          orm:"status"            description:"租户状态（1正常 0停用）"`
 	CreatedDept     int64       `json:"createdDept"     orm:"created_dept"      description:"创建部门"`
 	CreatedBy       int64       `json:"createdBy"       orm:"created_by"        description:"创建者"`
 	CreatedAt       *gtime.Time `json:"createdAt"       orm:"created_at"        description:"创建时间"`
@@ -41,7 +41,7 @@ type SysTenantListParam struct {
 	ContactPhone    string `json:"contactPhone"    orm:"contact_phone"     description:"联系电话"`
 	CompanyName     string `json:"companyName"     orm:"company_name"      description:"企业名称"`
 	LicenseNumber   string `json:"licenseNumber"   orm:"license_number"    description:"统一社会信用代码"`
-	Status          string `json:"status"          orm:"status"            description:"租户状态（0正常 1停用）"`
+	Status          string `json:"status"          orm:"status"            description:"租户状态（1正常 0停用）"`
 }
 
 type SysTenantStatusParam struct {
@@ -82,7 +82,7 @@ type SysTenantAddParam struct {
 	PackageId       int64       `json:"packageId"        description:"租户套餐编号"`
 	ExpireTime      *gtime.Time `json:"expireTime"       description:"过期时间"`
 	AccountCount    int         `json:"accountCount"     description:"用户数量（-1不限制）"`
-	Status          *string     `json:"status,omitempty" description:"租户状态（0正常 1停用）"`
+	Status          *string     `json:"status,omitempty" description:"租户状态（1正常 0停用）"`
 	Username        string      `json:"username"         description:"用户账号"`
 	Password        string      `json:"password"         description:"用户密码"`
 }
@@ -104,7 +104,7 @@ type SysTenantEditParam struct {
 	PackageId       *int64      `json:"packageId,omitempty"       description:"租户套餐编号"`
 	ExpireTime      *gtime.Time `json:"expireTime,omitempty"      description:"过期时间"`
 	AccountCount    *int        `json:"accountCount,omitempty"    description:"用户数量（-1不限制）"`
-	Status          *string     `json:"status,omitempty"          description:"租户状态（0正常 1停用）"`
+	Status          *string     `json:"status,omitempty"          description:"租户状态（1正常 0停用）"`
 }
 
 type SysTenantEditModel struct {

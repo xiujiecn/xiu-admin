@@ -55,7 +55,7 @@ type SysNoticeUserEditParam struct {
 	NoticeTitle   string      `json:"noticeTitle"   orm:"notice_title"   description:"公告标题"`
 	NoticeType    string      `json:"noticeType"    orm:"notice_type"    description:"公告类型（1通知 2公告）"`
 	NoticeContent string      `json:"noticeContent" orm:"notice_content" description:"公告内容"`
-	Status        string      `json:"status"        orm:"status"         description:"公告状态（0正常 1关闭）"`
+	Status        string      `json:"status"        orm:"status"         description:"公告状态（1正常 0关闭）"`
 	UserId        int64       `json:"userId"        orm:"user_id"        description:"用户ID"`
 	IsRead        int         `json:"isRead"        orm:"is_read"        description:"是否已读（0未读 1已读）"`
 	CreatedDept   int64       `json:"createdDept"   orm:"created_dept"   description:"创建部门"`
@@ -100,7 +100,7 @@ type SysNoticeUserViewModel struct {
 	NoticeTitle    string            `json:"noticeTitle"   orm:"notice_title"   description:"公告标题"`
 	NoticeType     string            `json:"noticeType"    orm:"notice_type"    description:"公告类型（1通知 2公告）"`
 	NoticeContent  string            `json:"noticeContent" orm:"notice_content" description:"公告内容"`
-	Status         string            `json:"status"        orm:"status"         description:"公告状态（0正常 1关闭）"`
+	Status         string            `json:"status"        orm:"status"         description:"公告状态（1正常 0关闭）"`
 	UserId         int64             `json:"userId"        orm:"user_id"        description:"用户ID"`
 	IsRead         int               `json:"isRead"        orm:"is_read"        description:"是否已读（0未读 1已读）"`
 	CreatedDept    int64             `json:"createdDept"   orm:"created_dept"   description:"创建部门"`

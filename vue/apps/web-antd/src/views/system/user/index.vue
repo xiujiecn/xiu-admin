@@ -230,8 +230,15 @@ const authStore = useAuthStore();
 const userStore = useUserStore();
 
 async function handleStatusChange(row: SysUserListData) {
-  await updateSysUserStatus({ userId: row.userId, status: row.status });
-  if (row.status === '0') {
+  const newStatus = row.status;
+  try {
+    await updateSysUserStatus({ userId: row.userId, status: newStatus });
+  } catch {
+    // 提交失败恢复开关原值，避免界面状态与服务端不一致。
+    row.status = newStatus === '1' ? '0' : '1';
+    return;
+  }
+  if (newStatus === '0') {
     if (Number(row.userId) === Number(userStore.userInfo?.id)) {
       Modal.success({
         content: '账号已停用，当前登录状态已失效，请重新登录。',

@@ -3,6 +3,7 @@
 import type { VbenFormProps } from '#/adapter/form';
 import type { VxeTableGridOptions } from '#/adapter/vxe-table';
 import type { SysOperLog } from '#/api/system/oper-log';
+import { ref } from 'vue';
 import { Page, useVbenDrawer } from '@vben/common-ui';
 import { AccessControl } from '@vben/access';
 import { getVxePopupContainer } from '@vben/utils';
@@ -81,6 +82,9 @@ const formOptions: VbenFormProps = {
   submitOnEnter: false,
 };
 
+// 保存列表最后一次实际提交的规范化条件（date 已映射为 start/end），导出复用。
+const lastQueryParams = ref<Record<string, any>>({});
+
 const gridOptions: VxeTableGridOptions<SysOperLog> = {
   checkboxConfig: {
     highlight: true,
@@ -118,6 +122,7 @@ const gridOptions: VxeTableGridOptions<SysOperLog> = {
   proxyConfig: {
     ajax: {
       query: async ({ page }, formValues) => {
+        lastQueryParams.value = { ...formValues };
         return await getSysOperLogList({
           page: page.currentPage,
           pageSize: page.pageSize,
@@ -174,19 +179,32 @@ function handleMultiDelete() {
   });
 }
 
-async function handleClean() {
-  await cleanSysOperLogApi();
-  message.success('清空成功');
-  await handleRefresh();
+function handleClean() {
+  Modal.confirm({
+    title: '清空全部操作日志',
+    okType: 'danger',
+    okText: '清空全部',
+    cancelText: '取消',
+    content:
+      '将清空当前租户的全部操作日志，不受当前系统模块、操作人员、状态和时间筛选限制，且删除后不可恢复。确认继续？',
+    onOk: async () => {
+      await cleanSysOperLogApi();
+      message.success('已清空全部操作日志');
+      await handleRefresh();
+    },
+  });
 }
 
 async function handleExport() {
-  const formValues = gridApi.formApi.form.values;
-  commonDownloadExcel(getSysOperLogExportApi, '操作日志列表', {
-    ...formValues,
+  // 复用列表最后一次实际提交的条件，避免列表与导出使用不同日期字段。
+  const ok = await commonDownloadExcel(getSysOperLogExportApi, '操作日志列表', {
+    ...lastQueryParams.value,
     page: 1,
     pageSize: 10000,
   });
+  if (ok) {
+    message.success('导出成功');
+  }
 }
 </script>
 

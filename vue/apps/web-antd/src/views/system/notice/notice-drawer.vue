@@ -8,7 +8,7 @@
 -->
 <script setup lang="ts">
 import type { SysConfig } from '#/api/system/config';
-import { Select, Button } from 'ant-design-vue';
+import { Select, Button, Checkbox } from 'ant-design-vue';
 import { computed, nextTick, ref } from 'vue';
 
 import { useVbenDrawer } from '@vben/common-ui';
@@ -33,6 +33,8 @@ interface ModalProps {
 
 const isUpdate = ref(false);
 const isView = ref(false);
+// 普通编辑保留收件人已读状态；勾选后才重置为未读（重新通知）。
+const reNotify = ref(false);
 
 const title = computed(() => {
   if (isView.value) {
@@ -67,6 +69,7 @@ const [BasicDrawer, drawerApi] = useVbenDrawer({
     const { id, update, view } = drawerApi.getData() as ModalProps;
     isUpdate.value = update;
     isView.value = view;
+    reNotify.value = false;
     if (isUpdate.value || isView.value) {
       const record = await getSysNoticeApi({ noticeId: Number(id) });
       console.log('编辑模式 - 获取表单值:', record);
@@ -109,6 +112,9 @@ async function handleConfirm() {
     // 这个用于提交
     // formApi.getValues拿到的是一个readonly对象，不能直接修改，需要cloneDeep
     const data = cloneDeep(await formApi.getValues());
+    if (isUpdate.value) {
+      data.reNotify = reNotify.value;
+    }
     // console.log(data);
     await (isUpdate.value ? editSysNoticeApi(data) : addSysNoticeApi(data));
     emit('reload');
@@ -211,6 +217,11 @@ async function onUserSelected(userIdList: any) {
 
 <template>
   <BasicDrawer :close-on-click-modal="false" :title="title" class="w-[800px]">
+    <div v-if="isUpdate && !isView" class="mb-3">
+      <Checkbox v-model:checked="reNotify">
+        重新通知（所有收件人重置为未读，默认保留原已读状态）
+      </Checkbox>
+    </div>
     <BasicForm>
       <template #userIdList="slotProps">
         <Select :option="userList" mode="multiple" fieldNames="{ label: nickName, value: userId}" placeholder="请选择用户" v-bind="slotProps"

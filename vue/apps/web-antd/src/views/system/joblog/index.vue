@@ -11,8 +11,8 @@ import type { VbenFormProps } from '#/adapter/form';
 import type { VxeTableGridOptions } from '#/adapter/vxe-table';
 import type { SysJobLog } from '#/api/system/job-log';
 
-import { h, ref } from 'vue';
-import { useRoute } from 'vue-router';
+import { h, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 
 import { Page, useVbenDrawer } from '@vben/common-ui';
 import { AccessControl } from '@vben/access';
@@ -33,6 +33,7 @@ import { renderDict } from '#/utils/render';
 import viewDrawer from './view-drawer.vue';
 
 const route = useRoute();
+const router = useRouter();
 
 // 支持从任务列表页跳转带入 jobId 过滤
 const routeJobId = ref<number | undefined>(
@@ -149,6 +150,22 @@ const [Grid, gridApi] = useVbenVxeGrid({
   gridOptions,
 });
 
+// 路由复用组件时同步 jobId 条件，避免从任务 A 跳到任务 B 后仍显示旧结果。
+watch(
+  () => route.query.jobId,
+  (jobId) => {
+    routeJobId.value = jobId ? Number(jobId) : undefined;
+    gridApi.query();
+  },
+);
+
+// 移除 URL 中的任务筛选条件，watch 会触发刷新。
+function clearJobId() {
+  const query = { ...route.query };
+  delete query.jobId;
+  router.replace({ path: route.path, query });
+}
+
 const [ViewDrawer, drawerApi] = useVbenDrawer({
   connectedComponent: viewDrawer,
 });
@@ -183,10 +200,20 @@ function handleMultiDelete() {
   });
 }
 
-async function handleClean() {
-  await cleanSysJobLogApi();
-  message.success('清空成功');
-  await handleRefresh();
+function handleClean() {
+  Modal.confirm({
+    title: '清空全部任务日志',
+    okType: 'danger',
+    okText: '清空全部',
+    cancelText: '取消',
+    content:
+      '将清空当前租户的全部任务执行日志，不受当前任务、执行状态和时间筛选限制，且删除后不可恢复。确认继续？',
+    onOk: async () => {
+      await cleanSysJobLogApi();
+      message.success('已清空全部任务日志');
+      await handleRefresh();
+    },
+  });
 }
 </script>
 
@@ -194,6 +221,9 @@ async function handleClean() {
   <Page auto-content-height>
     <Grid table-title="任务执行日志列表">
       <template #toolbar-tools>
+        <Tag v-if="routeJobId" class="mr-2" closable color="blue" @close="clearJobId">
+          任务ID：{{ routeJobId }}
+        </Tag>
         <Button class="mr-2 flex items-center" type="primary" danger :disabled="false" @click="handleClean" v-access:code="'cpm:system:joblog:clean'">清空</Button>
         <Button class="mr-2 flex items-center" type="primary" danger @click="handleMultiDelete" v-access:code="'cpm:system:joblog:remove'">删除</Button>
       </template>

@@ -40,7 +40,7 @@ type UserListParam struct {
 	NickName    string   `json:"nickName"    description:"用户昵称"`
 	Email       string   `json:"email"       description:"用户邮箱"`
 	Phonenumber string   `json:"phonenumber" description:"手机号码"`
-	Status      string   `json:"status"      description:"帐号状态（0正常 1停用）"`
+	Status      string   `json:"status"      description:"帐号状态（1正常 0停用）"`
 	CreatedAt   []string `json:"createdAt"   description:"创建时间"`
 }
 
@@ -55,7 +55,7 @@ type SysUserListModel struct {
 	Phonenumber string            `json:"phonenumber" orm:"phonenumber"  description:"手机号码"`
 	Sex         string            `json:"sex"         orm:"sex"          description:"用户性别（0男 1女 2未知）"`
 	Avatar      string            `json:"avatar"      orm:"avatar"       description:"头像地址"`
-	Status      string            `json:"status"      orm:"status"       description:"帐号状态（0正常 1停用）"`
+	Status      string            `json:"status"      orm:"status"       description:"帐号状态（1正常 0停用）"`
 	LoginIp     string            `json:"loginIp"     orm:"login_ip"     description:"最后登录IP"`
 	LoginDate   *gtime.Time       `json:"loginDate"   orm:"login_date"   description:"最后登录时间"`
 	CreatedDept int64             `json:"createdDept" orm:"created_dept" description:"创建部门"`
@@ -76,7 +76,7 @@ type SysUserViewModel struct {
 	Phonenumber string              `json:"phonenumber" orm:"phonenumber"  description:"手机号码"`
 	Sex         string              `json:"sex"         orm:"sex"          description:"用户性别（0男 1女 2未知）"`
 	Avatar      string              `json:"avatar"      orm:"avatar"       description:"头像地址"`
-	Status      string              `json:"status"      orm:"status"       description:"帐号状态（0正常 1停用）"`
+	Status      string              `json:"status"      orm:"status"       description:"帐号状态（1正常 0停用）"`
 	LoginIp     string              `json:"loginIp"     orm:"login_ip"     description:"最后登录IP"`
 	LoginDate   *gtime.Time         `json:"loginDate"   orm:"login_date"   description:"最后登录时间"`
 	CreatedDept int64               `json:"createdDept" orm:"created_dept" description:"创建部门"`

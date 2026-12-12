@@ -74,13 +74,7 @@ func (s *sSysOperLog) GetOperLogList(ctx context.Context, query *model.SysOperLo
 		db = db.Where(dao.SysOperLog.Columns().Status, query.Status)
 	}
 
-	if query.Start != "" {
-		db = db.WhereGTE(dao.SysOperLog.Columns().OperTime, query.Start)
-	}
-
-	if query.End != "" {
-		db = db.WhereLTE(dao.SysOperLog.Columns().OperTime, query.End)
-	}
+	db = applyDateRange(db, dao.SysOperLog.Columns().OperTime, query.Start, query.End)
 
 	total, err = db.Count()
 	if err != nil {
@@ -262,7 +256,14 @@ func (s *sSysOperLog) Export(ctx context.Context, param *model.SysOperLogExportP
 }
 
 func (s *sSysOperLog) ClearOperationLogByDays(ctx context.Context, days int) error {
-	_, err := dao.SysOperLog.Ctx(ctx).Delete("to_days(now())-to_days(`oper_time`) > ?", days+1)
+	if days <= 0 {
+		return gerror.New("日志保留天数必须大于0")
+	}
+	// 保留最近 days 天（按操作时间精确到时分秒），删除更早的记录。
+	cutoff := gtime.Now().AddDate(0, 0, -days)
+	_, err := dao.SysOperLog.Ctx(ctx).
+		WhereLT(dao.SysOperLog.Columns().OperTime, cutoff).
+		Delete()
 	return err
 }
 

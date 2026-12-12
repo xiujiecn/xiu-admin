@@ -25,17 +25,18 @@ import (
 
 // Task 任务结构体 内置任务
 type Task struct {
-	ID           string        //任务ID
-	TaskType     string        //任务类型
-	MethodName   string        //方法名
-	Params       []interface{} //参数
-	Explain      string        //任务描述
-	TenantId     string        //租户编号（取任务快照，供执行日志归租）
-	JobId        int64         //任务ID（sys_job 主键，为 0 表示非 sys_job 管理的任务，不记执行日志）
-	JobGroup     string        //任务分组
-	InvokeTarget string        //调用目标字符串
-	JobParams    string        //任务原始参数
-	TriggerType  int           //触发方式（1调度触发 2手动执行）
+	ID            string        //任务ID
+	TaskType      string        //任务类型
+	MethodName    string        //方法名
+	Params        []interface{} //参数
+	Explain       string        //任务描述
+	TenantId      string        //租户编号（取任务快照，供执行日志归租）
+	JobId         int64         //任务ID（sys_job 主键，为 0 表示非 sys_job 管理的任务，不记执行日志）
+	JobGroup      string        //任务分组
+	InvokeTarget  string        //调用目标字符串
+	JobParams     string        //任务原始参数
+	TriggerType   int           //触发方式（1调度触发 2手动执行）
+	MisfirePolicy int           //计划执行策略（1多次执行 2执行一次）
 }
 
 type TaskOptions struct {
@@ -100,20 +101,26 @@ func (tk *Tasks) Once(ctx context.Context, taskOptions TaskOptions) error {
 		return errors.New("expr is required")
 	}
 	tk.lock.Lock()
-	tk.taskMap[taskOptions.Uid] = info
-	tk.lock.Unlock()
-	entryID, _ := tk.cron.AddFunc(spec, func() {
+	defer tk.lock.Unlock()
+	// 同一 UID 重复注册时先移除旧条目，避免残留调度重复触发。
+	if old, ok := tk.taskMap[taskOptions.Uid]; ok && old.entryID > 0 {
+		tk.cron.Remove(cron.EntryID(old.entryID))
+	}
+	entryID, err := tk.cron.AddFunc(spec, func() {
 		tk.process(ctx, info)
 		tk.lock.Lock()
-		delete(tk.taskMap, taskOptions.Uid)
+		// 仅在当前条目仍是本次注册时才删除，避免旧回调清掉新注册。
+		if current, ok := tk.taskMap[taskOptions.Uid]; ok && current == info {
+			delete(tk.taskMap, taskOptions.Uid)
+		}
 		tk.lock.Unlock()
 	})
-	tk.lock.Lock()
-	info, ok := tk.taskMap[taskOptions.Uid]
-	if ok {
-		info.entryID = int(entryID)
+	if err != nil {
+		delete(tk.taskMap, taskOptions.Uid)
+		return errors.Wrapf(err, "invalid schedule expression %q", spec)
 	}
-	tk.lock.Unlock()
+	info.entryID = int(entryID)
+	tk.taskMap[taskOptions.Uid] = info
 	g.Log().Infof(ctx, "Tasks.Once end. info: %+v", info)
 	return nil
 }
@@ -126,18 +133,22 @@ func (tk *Tasks) Cron(ctx context.Context, taskOptions TaskOptions) (id string, 
 	} else {
 		return "", errors.New("expr is required")
 	}
-	tk.lock.Lock()
-	tk.taskMap[taskOptions.Uid] = &taskInfo{
+	info := &taskInfo{
 		entryID: 0,
 		option:  taskOptions,
 		run:     false,
 	}
-	tk.lock.Unlock()
-	entryID, _ := tk.cron.AddFunc(spec, func() {
+	tk.lock.Lock()
+	defer tk.lock.Unlock()
+	// 同一 UID 重复注册时先移除旧条目，避免残留调度重复触发。
+	if old, ok := tk.taskMap[taskOptions.Uid]; ok && old.entryID > 0 {
+		tk.cron.Remove(cron.EntryID(old.entryID))
+	}
+	entryID, addErr := tk.cron.AddFunc(spec, func() {
 		tk.lock.Lock()
-		info, ok := tk.taskMap[taskOptions.Uid]
+		current, ok := tk.taskMap[taskOptions.Uid]
 		g.Log().Infof(ctx, "Tasks.Cron AddFunc func begin. uid: %s, spec: %s, ok: %v", taskOptions.Uid, spec, ok)
-		if !ok {
+		if !ok || current != info {
 			tk.lock.Unlock()
 			return
 		}
@@ -149,26 +160,26 @@ func (tk *Tasks) Cron(ctx context.Context, taskOptions TaskOptions) (id string, 
 				return
 			}
 			tk.lock.Lock()
-			if info.run && info.option.Concurrent == 1 {
+			if current.run && current.option.Concurrent == 1 {
 				tk.lock.Unlock()
 				time.Sleep(time.Second * 1)
 				continue
 			}
-			info.run = true
+			current.run = true
 			tk.lock.Unlock()
 			break
 		}
-		tk.process(ctx, info)
+		tk.process(ctx, current)
 		tk.lock.Lock()
-		info.run = false
+		current.run = false
 		tk.lock.Unlock()
 	})
-	tk.lock.Lock()
-	info, ok := tk.taskMap[taskOptions.Uid]
-	if ok {
-		info.entryID = int(entryID)
+	if addErr != nil {
+		delete(tk.taskMap, taskOptions.Uid)
+		return "", errors.Wrapf(addErr, "invalid cron expression %q", spec)
 	}
-	tk.lock.Unlock()
+	info.entryID = int(entryID)
+	tk.taskMap[taskOptions.Uid] = info
 	nextTime := tk.cron.Entry(entryID).Next
 	nextTimeStr := nextTime.Format("2006-01-02 15:04:05")
 	sub := nextTime.Sub(time.Now())
@@ -269,6 +280,12 @@ func (tk *Tasks) process(ctx context.Context, t *taskInfo) (err error) {
 	stop := gtime.Now()
 	// 记录执行日志（写失败仅记文件日志，不影响任务本身）
 	tk.writeJobLog(ctx, &taskRun, start, stop, execErr)
+	// 一次性任务执行完成后自动停用，避免进程重启时被再次注册执行。
+	if taskRun.MisfirePolicy == consts.SysJobMisfirePolicyOnce && taskRun.TriggerType == consts.SysJobLogTriggerCron && taskRun.JobId > 0 {
+		if err := service.SysJob().DisableAfterOnceExecution(ctx, taskRun.JobId, taskRun.TenantId); err != nil {
+			g.Log().Errorf(ctx, "Tasks.process disable once job %d error: %v", taskRun.JobId, err)
+		}
+	}
 	if execErr != nil {
 		return execErr
 	}

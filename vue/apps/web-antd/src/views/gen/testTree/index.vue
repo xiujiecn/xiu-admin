@@ -137,12 +137,14 @@
   }
   async function handleExport() {
   const formValues = gridApi.formApi.form.values;
-  await commonDownloadExcel(Export, '测试树表',{
+  const ok = await commonDownloadExcel(Export, '测试树表',{
   ...formValues,
   page: 1,
   pageSize: 2000,
   });
-  message.success("导出成功");
+  if (ok) {
+    message.success("导出成功");
+  }
   }
 </script>
 <template>

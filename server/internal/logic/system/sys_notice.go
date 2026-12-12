@@ -16,15 +16,17 @@ import (
 	"xiuadmin/internal/model"
 	"xiuadmin/internal/model/do"
 	"xiuadmin/internal/model/entity"
-	"xiuadmin/internal/model/request"
 	"xiuadmin/internal/service"
 
 	"github.com/gogf/gf/v2/container/gset"
 	"github.com/gogf/gf/v2/database/gdb"
+	"github.com/gogf/gf/v2/errors/gerror"
 	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/os/gtime"
 	"github.com/gogf/gf/v2/util/gconv"
 )
+
+const noticeUserInsertBatchSize = 200
 
 type sSysNotice struct {
 }
@@ -45,6 +47,14 @@ func (l *sSysNotice) Model(ctx context.Context, option ...*handler.Option) *gdb.
 		})
 	}
 	return handler.Model(dao.SysNotice.Ctx(ctx), option...)
+}
+
+// noticeModel 返回绑定事务的公告模型，并沿用租户与数据权限过滤。
+func (s *sSysNotice) noticeModel(ctx context.Context, tx gdb.TX) *gdb.Model {
+	return handler.Model(tx.Model(dao.SysNotice.Table()), &handler.Option{
+		FilterTenant: true,
+		FilterAuth:   true,
+	})
 }
 
 func (s *sSysNotice) List(ctx context.Context, param *model.SysNoticeListParam) (items []*model.SysNoticeListModel, total int, err error) {
@@ -84,11 +94,38 @@ func (s *sSysNotice) List(ctx context.Context, param *model.SysNoticeListParam) 
 	return
 }
 
-func (s *sSysNotice) insertNoticeUserList(ctx context.Context, userIds *gset.IntSet, param *entity.SysNotice) (err error) {
+// resolveNoticeUserIds 解析公告投递目标用户。部门/全员按主键游标分批读取，
+// 不再依赖固定单页上限，避免大租户投递漏人。
+func (s *sSysNotice) resolveNoticeUserIds(ctx context.Context, noticeRange int, deptIdList, userIdList []int64) (*gset.IntSet, error) {
+	userIds := gset.NewIntSet()
+	switch noticeRange {
+	case consts.NoticeRangeUser:
+		userIds.Add(gconv.Ints(userIdList)...)
+	case consts.NoticeRangeDept:
+		ids, err := service.SysUser().ListIdsForNotice(ctx, deptIdList)
+		if err != nil {
+			return nil, err
+		}
+		userIds.Add(gconv.Ints(ids)...)
+	case consts.NoticeRangeAll:
+		ids, err := service.SysUser().ListIdsForNotice(ctx, nil)
+		if err != nil {
+			return nil, err
+		}
+		userIds.Add(gconv.Ints(ids)...)
+	}
+	return userIds, nil
+}
 
-	sysNotifyUserList := make([]*model.SysNoticeUserEditParam, 0)
-	for _, userId := range userIds.Slice() {
-		sysNotifyUserList = append(sysNotifyUserList, &model.SysNoticeUserEditParam{
+// insertNoticeUserList 分批写入收件记录，避免单条 SQL 过大。
+func (s *sSysNotice) insertNoticeUserList(ctx context.Context, tx gdb.TX, userIds []int, param *entity.SysNotice) error {
+	if len(userIds) == 0 {
+		return nil
+	}
+
+	rows := make([]*model.SysNoticeUserEditParam, 0, len(userIds))
+	for _, userId := range userIds {
+		rows = append(rows, &model.SysNoticeUserEditParam{
 			NoticeId:      param.NoticeId,
 			NoticeTitle:   param.NoticeTitle,
 			NoticeType:    param.NoticeType,
@@ -106,12 +143,85 @@ func (s *sSysNotice) insertNoticeUserList(ctx context.Context, userIds *gset.Int
 		})
 	}
 
-	_, err = g.DB().Model(dao.SysNoticeUser.Table()).Data(sysNotifyUserList).OmitNil().Insert()
-	if err != nil {
+	for start := 0; start < len(rows); start += noticeUserInsertBatchSize {
+		end := start + noticeUserInsertBatchSize
+		if end > len(rows) {
+			end = len(rows)
+		}
+		if _, err := tx.Model(dao.SysNoticeUser.Table()).Data(rows[start:end]).OmitNil().Insert(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// syncNoticeUserList 按目标收件人集合增删收件记录。普通编辑只增删差异并保留已读状态，
+// reNotify 为真时才把保留收件人的已读状态重置为未读。
+func (s *sSysNotice) syncNoticeUserList(ctx context.Context, tx gdb.TX, notice *entity.SysNotice, desired *gset.IntSet, reNotify bool) error {
+	tenantId := contexts.GetTenantId(ctx)
+
+	recipients := make([]struct {
+		Id     int64 `orm:"id"`
+		UserId int64 `orm:"user_id"`
+	}, 0)
+	if err := tx.Model(dao.SysNoticeUser.Table()).
+		Where(dao.SysNoticeUser.Columns().NoticeId, notice.NoticeId).
+		Where(dao.SysNoticeUser.Columns().TenantId, tenantId).
+		Fields(dao.SysNoticeUser.Columns().Id, dao.SysNoticeUser.Columns().UserId).
+		Scan(&recipients); err != nil {
 		return err
 	}
 
-	return
+	existing := gset.NewIntSet()
+	removeIds := make([]int64, 0)
+	keepUserIds := make([]int, 0)
+	for _, recipient := range recipients {
+		if desired.Contains(int(recipient.UserId)) {
+			existing.Add(int(recipient.UserId))
+			keepUserIds = append(keepUserIds, int(recipient.UserId))
+		} else {
+			removeIds = append(removeIds, recipient.Id)
+		}
+	}
+
+	if len(removeIds) > 0 {
+		if _, err := tx.Model(dao.SysNoticeUser.Table()).
+			WhereIn(dao.SysNoticeUser.Columns().Id, removeIds).
+			Where(dao.SysNoticeUser.Columns().TenantId, tenantId).
+			Delete(); err != nil {
+			return err
+		}
+	}
+
+	if len(keepUserIds) > 0 {
+		snapshot := do.SysNoticeUser{
+			NoticeTitle:   notice.NoticeTitle,
+			NoticeType:    notice.NoticeType,
+			NoticeContent: notice.NoticeContent,
+			Status:        notice.Status,
+			Remark:        notice.Remark,
+			UpdatedBy:     contexts.GetUserId(ctx),
+			UpdatedAt:     gtime.Now(),
+		}
+		if reNotify {
+			snapshot.IsRead = 0
+		}
+		if _, err := tx.Model(dao.SysNoticeUser.Table()).
+			Where(dao.SysNoticeUser.Columns().NoticeId, notice.NoticeId).
+			Where(dao.SysNoticeUser.Columns().TenantId, tenantId).
+			WhereIn(dao.SysNoticeUser.Columns().UserId, keepUserIds).
+			Data(snapshot).Update(); err != nil {
+			return err
+		}
+	}
+
+	addUserIds := make([]int, 0)
+	for _, userId := range desired.Slice() {
+		if !existing.Contains(userId) {
+			addUserIds = append(addUserIds, userId)
+		}
+	}
+	return s.insertNoticeUserList(ctx, tx, addUserIds, notice)
 }
 
 func (s *sSysNotice) Add(ctx context.Context, param *model.SysNoticeAddParam) (err error) {
@@ -126,6 +236,15 @@ func (s *sSysNotice) Add(ctx context.Context, param *model.SysNoticeAddParam) (e
 	}
 	if param.NoticeRange == 0 {
 		return errors.New("公告范围不能为空")
+	}
+	if param.NoticeRange != consts.NoticeRangeAll &&
+		param.NoticeRange != consts.NoticeRangeDept &&
+		param.NoticeRange != consts.NoticeRangeUser {
+		return errors.New("公告范围不合法")
+	}
+	// 收件记录按公告状态过滤，状态缺省时与表默认值保持一致，避免收件箱看不到新公告。
+	if param.Status == "" {
+		param.Status = consts.SysStatusNormal
 	}
 
 	data := do.SysNotice{}
@@ -158,8 +277,9 @@ func (s *sSysNotice) Add(ctx context.Context, param *model.SysNoticeAddParam) (e
 	data.CreatedAt = gtime.Now()
 	data.UpdatedBy = contexts.GetUserId(ctx)
 	data.UpdatedAt = gtime.Now()
-	g.DB().Transaction(ctx, func(ctx context.Context, tx gdb.TX) (err error) {
-		id, err := s.Model(ctx).Data(data).OmitEmptyData().InsertAndGetId()
+
+	return g.DB().Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		id, err := s.noticeModel(ctx, tx).Data(data).OmitEmptyData().InsertAndGetId()
 		if err != nil {
 			return err
 		}
@@ -168,54 +288,18 @@ func (s *sSysNotice) Add(ctx context.Context, param *model.SysNoticeAddParam) (e
 		}
 		data.NoticeId = id
 
-		// getUserIds
-		userIds := gset.NewIntSet()
-		if param.NoticeRange == consts.NoticeRangeUser {
-			userIds.Add(gconv.Ints(param.UserIdList)...)
-			g.Log().Debugf(ctx, "userIds: %+v", userIds.Slice())
-		}
-		if param.NoticeRange == consts.NoticeRangeDept {
-			userList, _, err := service.SysUser().List(ctx, &request.PageInfo{
-				Page:     1,
-				PageSize: 10000,
-			}, &model.UserListParam{
-				DeptIdList: param.DeptIdList,
-			})
-			if err != nil {
-				return err
-			}
-			for _, user := range userList {
-				userIds.Add(int(user.UserId))
-			}
-		}
-		if param.NoticeRange == consts.NoticeRangeAll {
-			userList, _, err := service.SysUser().List(ctx, &request.PageInfo{
-				Page:     1,
-				PageSize: 10000,
-			}, &model.UserListParam{})
-			if err != nil {
-				return err
-			}
-			for _, user := range userList {
-				userIds.Add(int(user.UserId))
-			}
-		}
-
-		if userIds.Size() <= 0 {
-			return
-		}
-
-		entityData := entity.SysNotice{}
-		gconv.Struct(data, &entityData)
-		err = s.insertNoticeUserList(ctx, userIds, &entityData)
+		userIds, err := s.resolveNoticeUserIds(ctx, param.NoticeRange, param.DeptIdList, param.UserIdList)
 		if err != nil {
 			return err
 		}
+		if userIds.Size() == 0 {
+			return nil
+		}
 
-		return
+		notice := &entity.SysNotice{}
+		gconv.Struct(data, notice)
+		return s.insertNoticeUserList(ctx, tx, userIds.Slice(), notice)
 	})
-
-	return
 }
 
 func (s *sSysNotice) Edit(ctx context.Context, param *model.SysNoticeEditParam) (err error) {
@@ -230,6 +314,11 @@ func (s *sSysNotice) Edit(ctx context.Context, param *model.SysNoticeEditParam) 
 	}
 	if param.NoticeContent == nil || len(*param.NoticeContent) == 0 {
 		return errors.New("公告内容不能为空")
+	}
+	if param.NoticeRange != consts.NoticeRangeAll &&
+		param.NoticeRange != consts.NoticeRangeDept &&
+		param.NoticeRange != consts.NoticeRangeUser {
+		return errors.New("公告范围不合法")
 	}
 
 	data := do.SysNotice{}
@@ -260,74 +349,65 @@ func (s *sSysNotice) Edit(ctx context.Context, param *model.SysNoticeEditParam) 
 	data.UpdatedBy = contexts.GetUserId(ctx)
 	data.UpdatedAt = gtime.Now()
 
-	g.DB().Transaction(ctx, func(ctx context.Context, tx gdb.TX) (err error) {
-		m := s.Model(ctx)
-
-		m = m.Where(dao.SysNotice.Columns().NoticeId, param.NoticeId)
-		g.Log().Debugf(ctx, "param: %+v", string(*param.NoticeContent))
-		g.Log().Debugf(ctx, "data: %+v", string(data.NoticeContent))
-		_, err = m.Data(data).OmitEmptyData().Update()
-		if err != nil {
+	return g.DB().Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		m := s.noticeModel(ctx, tx).Where(dao.SysNotice.Columns().NoticeId, param.NoticeId)
+		if _, err := m.Data(data).OmitEmptyData().Update(); err != nil {
 			return err
 		}
 
-		// 根据 notifyId删除，添加新的列表
-		userIds := gset.NewIntSet()
-		if param.NoticeRange == consts.NoticeRangeUser {
-			userIds.Add(gconv.Ints(param.UserIdList)...)
+		// 以事务内重新读取的公告快照同步收件记录；同时确认公告属于当前租户/数据范围。
+		notice := &entity.SysNotice{}
+		if err := s.noticeModel(ctx, tx).Where(dao.SysNotice.Columns().NoticeId, param.NoticeId).Scan(notice); err != nil {
+			return err
 		}
-		if param.NoticeRange == consts.NoticeRangeDept || param.NoticeRange == consts.NoticeRangeAll {
-			userList, _, err := service.SysUser().List(ctx, &request.PageInfo{
-				Page:     1,
-				PageSize: 10000,
-			}, &model.UserListParam{
-				DeptIdList: param.DeptIdList,
-			})
-			if err != nil {
-				return err
-			}
-			for _, user := range userList {
-				userIds.Add(int(user.UserId))
-			}
+		if notice.NoticeId == 0 {
+			return gerror.NewCode(consts.CodeNoPermission, "公告不存在或无权操作")
 		}
 
-		// 删除
-		_, err = g.DB().Model(dao.SysNoticeUser.Table()).Where(dao.SysNoticeUser.Columns().NoticeId, param.NoticeId).Delete()
+		userIds, err := s.resolveNoticeUserIds(ctx, param.NoticeRange, param.DeptIdList, param.UserIdList)
 		if err != nil {
 			return err
 		}
-
-		if userIds.Size() <= 0 {
-			return
-		}
-		entityData := entity.SysNotice{}
-		gconv.Struct(data, &entityData)
-		err = s.insertNoticeUserList(ctx, userIds, &entityData)
-		if err != nil {
-			return err
-		}
-		return
+		return s.syncNoticeUserList(ctx, tx, notice, userIds, param.ReNotify)
 	})
-
-	return
 }
 
 func (s *sSysNotice) Delete(ctx context.Context, param *model.SysNoticeDeleteParam) (err error) {
-	g.DB().Transaction(ctx, func(ctx context.Context, tx gdb.TX) (err error) {
-		_, err = s.Model(ctx).WhereIn(dao.SysNotice.Columns().NoticeId, param.NoticeIds).Delete()
-		if err != nil {
+	if param == nil || len(param.NoticeIds) == 0 {
+		return errors.New("公告ID不能为空")
+	}
+
+	return g.DB().Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		// 先按当前租户/数据范围解析可删除的公告，避免跨租户删除收件记录。
+		rows := make([]struct {
+			NoticeId int64 `orm:"notice_id"`
+		}, 0)
+		if err := s.noticeModel(ctx, tx).
+			Fields(dao.SysNotice.Columns().NoticeId).
+			WhereIn(dao.SysNotice.Columns().NoticeId, param.NoticeIds).
+			Scan(&rows); err != nil {
+			return err
+		}
+		noticeIds := make([]int64, 0, len(rows))
+		for _, row := range rows {
+			noticeIds = append(noticeIds, row.NoticeId)
+		}
+		if len(noticeIds) == 0 {
+			return nil
+		}
+
+		if _, err := s.noticeModel(ctx, tx).
+			WhereIn(dao.SysNotice.Columns().NoticeId, noticeIds).
+			Delete(); err != nil {
 			return err
 		}
 
-		// 删除SysNoticeUser
-		_, err = g.DB().Model(dao.SysNoticeUser.Table()).WhereIn(dao.SysNoticeUser.Columns().NoticeId, param.NoticeIds).Delete()
-		if err != nil {
-			return err
-		}
-
-		return
+		_, err := tx.Model(dao.SysNoticeUser.Table()).
+			WhereIn(dao.SysNoticeUser.Columns().NoticeId, noticeIds).
+			Where(dao.SysNoticeUser.Columns().TenantId, contexts.GetTenantId(ctx)).
+			Delete()
+		return err
 	})
-	return
 }
 
 func (s *sSysNotice) View(ctx context.Context, param *model.SysNoticeViewParam) (data *model.SysNoticeViewModel, err error) {

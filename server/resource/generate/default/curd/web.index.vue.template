@@ -163,12 +163,14 @@ function handleMultiDelete() {
 @{ if eq .options.Step.HasExport true }
 async function handleExport() {
   const formValues = gridApi.formApi.form.values;
-  await commonDownloadExcel(Export, '@{.tableComment}',{
+  const ok = await commonDownloadExcel(Export, '@{.tableComment}',{
     ...formValues,
     page: 1,
     pageSize: 2000,
   });
-  message.success("导出成功");
+  if (ok) {
+    message.success("导出成功");
+  }
 }
 @{end}
 

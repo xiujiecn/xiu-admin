@@ -17,7 +17,7 @@ type SysNoticeListModel struct {
 	NoticeTitle   string           `json:"noticeTitle"   orm:"notice_title"   description:"公告标题"`
 	NoticeType    string           `json:"noticeType"    orm:"notice_type"    description:"公告类型（1通知 2公告）"`
 	NoticeContent []byte           `json:"noticeContent" orm:"notice_content" description:"公告内容"`
-	Status        string           `json:"status"        orm:"status"         description:"公告状态（0正常 1关闭）"`
+	Status        string           `json:"status"        orm:"status"         description:"公告状态（1正常 0关闭）"`
 	NoticeRange   int              `json:"noticeRange"   orm:"notice_range"   description:"公告范围（1全部 2指定组织 3指定用户）"`
 	CreatedDept   int64            `json:"createdDept"   orm:"created_dept"   description:"创建部门"`
 	CreatedBy     int64            `json:"createdBy"     orm:"created_by"     description:"创建者"`
@@ -38,7 +38,7 @@ type SysNoticeAddParam struct {
 	NoticeTitle   string  `json:"noticeTitle"    description:"公告标题"`
 	NoticeType    string  `json:"noticeType"     description:"公告类型（1通知 2公告）"`
 	NoticeContent string  `json:"noticeContent"  description:"公告内容"`
-	Status        string  `json:"status"         description:"公告状态（0正常 1关闭）"`
+	Status        string  `json:"status"         description:"公告状态（1正常 0关闭）"`
 	Remark        string  `json:"remark"         description:"备注"`
 	UserIdList    []int64 `json:"userIdList"  description:"通知用户ID列表"`
 	DeptIdList    []int64 `json:"deptIdList"  description:"通知组织ID列表"`
@@ -54,11 +54,13 @@ type SysNoticeEditParam struct {
 	NoticeTitle   *string `json:"noticeTitle"    description:"公告标题"`
 	NoticeType    *string `json:"noticeType"     description:"公告类型（1通知 2公告）"`
 	NoticeContent *string `json:"noticeContent"  description:"公告内容"`
-	Status        *string `json:"status"         description:"公告状态（0正常 1关闭）"`
+	Status        *string `json:"status"         description:"公告状态（1正常 0关闭）"`
 	Remark        *string `json:"remark"         description:"备注"`
 	UserIdList    []int64 `json:"userIdList"  description:"通知用户ID列表"`
 	DeptIdList    []int64 `json:"deptIdList"  description:"通知组织ID列表"`
 	NoticeRange   int     `json:"noticeRange"    description:"公告范围（1全部 2指定组织 3指定用户）"`
+	// ReNotify 显式重新通知：保留收件人但把已读状态重置为未读；默认普通编辑保留原已读状态。
+	ReNotify bool `json:"reNotify" description:"是否重新通知（重置已读状态）"`
 }
 
 type SysNoticeEditModel struct {
@@ -87,7 +89,7 @@ type SysNoticeViewModel struct {
 	UserIdList    []int64     `json:"userIdList"  description:"通知用户ID列表"`
 	DeptIdList    []int64     `json:"deptIdList"  description:"通知组织ID列表"`
 	NoticeRange   int         `json:"noticeRange"    description:"公告范围（1全部 2指定组织 3指定用户）"`
-	Status        string      `json:"status"        orm:"status"         description:"公告状态（0正常 1关闭）"`
+	Status        string      `json:"status"        orm:"status"         description:"公告状态（1正常 0关闭）"`
 	CreatedDept   int64       `json:"createdDept"   orm:"created_dept"   description:"创建部门"`
 	CreatedBy     int64       `json:"createdBy"     orm:"created_by"     description:"创建者"`
 	CreatedAt     *gtime.Time `json:"createdAt"     orm:"created_at"     description:"创建时间"`

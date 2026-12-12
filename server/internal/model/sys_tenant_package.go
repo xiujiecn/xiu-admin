@@ -18,7 +18,7 @@ type SysTenantPackageListModel struct {
 	MenuIds           string      `json:"menuIds"           orm:"menu_ids"            description:"关联菜单id"`
 	Remark            string      `json:"remark"            orm:"remark"              description:"备注"`
 	MenuCheckStrictly int         `json:"menuCheckStrictly" orm:"menu_check_strictly" description:"菜单树选择项是否关联显示"`
-	Status            string      `json:"status"            orm:"status"              description:"状态（0正常 1停用）"`
+	Status            string      `json:"status"            orm:"status"              description:"状态（1正常 0停用）"`
 	CreatedDept       int64       `json:"createdDept"       orm:"created_dept"        description:"创建部门"`
 	CreatedBy         int64       `json:"createdBy"         orm:"created_by"          description:"创建者"`
 	CreatedAt         *gtime.Time `json:"createdAt"         orm:"created_at"          description:"创建时间"`
@@ -32,7 +32,7 @@ type SysTenantPackageListParam struct {
 }
 type SysTenantPackageStatusParam struct {
 	PackageId int64  `json:"packageId"              description:"租户套餐id"`
-	Status    string `json:"status"  description:"状态（0正常 1停用）"`
+	Status    string `json:"status"  description:"状态（1正常 0停用）"`
 }
 type SysTenantPackageStatusModel struct {
 	PackageId int64 `json:"packageId"              description:"租户套餐id"`
@@ -48,7 +48,7 @@ type SysTenantPackageAddParam struct {
 	MenuIds           string `json:"menuIds"           description:"关联菜单id"`
 	Remark            string `json:"remark"            description:"备注"`
 	MenuCheckStrictly int    `json:"menuCheckStrictly" description:"菜单树选择项是否关联显示"`
-	Status            string `json:"status"            description:"状态（0正常 1停用）"`
+	Status            string `json:"status"            description:"状态（1正常 0停用）"`
 }
 type SysTenantPackageAddModel struct {
 	PackageId int64 `json:"packageId"              description:"租户套餐id"`
@@ -59,7 +59,7 @@ type SysTenantPackageEditParam struct {
 	MenuIds           *string `json:"menuIds,omitempty"           description:"关联菜单id"`
 	Remark            *string `json:"remark,omitempty"            description:"备注"`
 	MenuCheckStrictly *int    `json:"menuCheckStrictly,omitempty" description:"菜单树选择项是否关联显示"`
-	Status            *string `json:"status,omitempty"            description:"状态（0正常 1停用）"`
+	Status            *string `json:"status,omitempty"            description:"状态（1正常 0停用）"`
 }
 type SysTenantPackageEditModel struct {
 	PackageId int64 `json:"packageId"              description:"租户套餐id"`

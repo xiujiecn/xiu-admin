@@ -118,6 +118,8 @@ type (
 		Exec(ctx context.Context, jobId int64) error
 		// 查询所有的状态正常的任务列表，并进行初始注册
 		InitRegister() error
+		// DisableAfterOnceExecution 一次性任务执行完成后自动停用
+		DisableAfterOnceExecution(ctx context.Context, jobId int64, tenantId string) error
 	}
 	ISysJobLog interface {
 		List(ctx context.Context, query *model.SysJobLogListParam, pageInfo *request.PageInfo) (items []*model.SysJobLogListModel, total int, err error)
@@ -316,6 +318,8 @@ type (
 		GetUserById(ctx context.Context, id int64) (user *model.SysUserViewModel, err error)
 		// 获取用户列表
 		List(ctx context.Context, page *request.PageInfo, query *model.UserListParam) (items []*model.SysUserListModel, total int, err error)
+		// ListIdsForNotice 获取公告投递目标用户ID，按主键游标分批读取
+		ListIdsForNotice(ctx context.Context, deptIds []int64) (userIds []int64, err error)
 		// 新增用户
 		AddUser(ctx context.Context, req *model.SysUserAddModel) (data *model.SysUserViewModel, err error)
 		Profile(ctx context.Context) (user *model.UserProfileModel, err error)

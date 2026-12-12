@@ -199,14 +199,21 @@ function handleUpdate(row: SysJob) {
 }
 
 async function handleStatusChange(row: SysJob) {
-  await updateStatusApi({ jobId: row.jobId, status: row.status });
-  message.success('状态更新成功');
+  const newStatus = row.status;
+  try {
+    await updateStatusApi({ jobId: row.jobId, status: newStatus });
+    message.success('状态更新成功');
+  } catch {
+    // 提交失败恢复开关原值，避免界面状态与服务端不一致。
+    row.status = newStatus === '1' ? '0' : '1';
+    return;
+  }
   await gridApi.query();
 }
 
 async function handleExecOnce(row: SysJob) {
   await execOnceApi({ jobId: row.jobId});
-  message.success('执行成功');
+  message.success('已提交执行，请在任务日志中查看执行结果');
 }
 
 // 跳转任务执行日志页面（日志管理目录下）

@@ -2,7 +2,6 @@ package tasks
 
 import (
 	"context"
-	"time"
 	"xiuadmin/internal/service"
 
 	"github.com/gogf/gf/v2/frame/g"
@@ -15,15 +14,11 @@ func init() {
 	RegisterInnerTask("test", "Test")
 }
 
-func (t Task) ClearOperationLogByDays(days string) {
+// ClearOperationLogByDays 清理超过 days 天的操作日志，返回 error 供执行日志记录失败状态
+func (t Task) ClearOperationLogByDays(days string) error {
 	ctx := context.Background()
 	g.Log().Debugf(ctx, "执行任务：清理超过%v天的操作日志", days)
-	err := service.SysOperLog().ClearOperationLogByDays(ctx, gconv.Int(days))
-	if err != nil {
-		g.Log().Error(ctx, "TaskJob.ClearOperationLogByDays", err)
-	}
-	time.Sleep(time.Second * 30)
-	g.Log().Debugf(ctx, "执行任务：完成")
+	return service.SysOperLog().ClearOperationLogByDays(ctx, gconv.Int(days))
 }
 
 // ClearJobLogByDays 清理超过 days 天的定时任务执行日志，返回 error 供执行日志记录失败状态

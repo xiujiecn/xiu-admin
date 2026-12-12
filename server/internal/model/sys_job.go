@@ -21,7 +21,7 @@ type SysJobListModel struct {
 	CronExpression string `json:"cronExpression" orm:"cron_expression" description:"cron执行表达式"`
 	MisfirePolicy  int    `json:"misfirePolicy"  orm:"misfire_policy"  description:"计划执行策略（1多次执行 2执行一次）"`
 	Concurrent     int    `json:"concurrent"     orm:"concurrent"      description:"是否并发执行（0允许 1禁止）"`
-	Status         string `json:"status"         orm:"status"          description:"状态（0正常 1暂停）"`
+	Status         string `json:"status"         orm:"status"          description:"状态（1正常 0停用）"`
 	Remark         string `json:"remark"         orm:"remark"          description:"备注信息"`
 	CreatedDept    int64  `json:"createdDept"    orm:"created_dept"    description:"创建部门"`
 }
@@ -40,7 +40,7 @@ type SysJobAddModel struct {
 	CronExpression string      `v:"required" json:"cronExpression" orm:"cron_expression" description:"cron执行表达式"`
 	MisfirePolicy  int         `v:"required" json:"misfirePolicy"  orm:"misfire_policy"  description:"计划执行策略（1多次执行 2执行一次）"`
 	Concurrent     int         `json:"concurrent"     orm:"concurrent"      description:"是否并发执行（0允许 1禁止）"`
-	Status         string      `v:"required" json:"status"         orm:"status"          description:"状态（0正常 1暂停）"`
+	Status         string      `v:"required" json:"status"         orm:"status"          description:"状态（1正常 0停用）"`
 	Remark         string      `json:"remark"         orm:"remark"          description:"备注信息"`
 	CreatedDept    int64       `json:"createdDept"    orm:"created_dept"    description:"创建部门"`
 	CreatedBy      int64       `json:"createdBy"      orm:"created_by"      description:"创建者"`
@@ -58,7 +58,7 @@ type SysJobUpdateModel struct {
 	CronExpression string      `v:"required" json:"cronExpression" orm:"cron_expression" description:"cron执行表达式"`
 	MisfirePolicy  int         `v:"required" json:"misfirePolicy"  orm:"misfire_policy"  description:"计划执行策略（1多次执行 2执行一次）"`
 	Concurrent     int         `json:"concurrent"     orm:"concurrent"      description:"是否并发执行（0允许 1禁止）"`
-	Status         string      `v:"required" json:"status"         orm:"status"          description:"状态（0正常 1暂停）"`
+	Status         string      `v:"required" json:"status"         orm:"status"          description:"状态（1正常 0停用）"`
 	Remark         string      `json:"remark"         orm:"remark"          description:"备注信息"`
 	UpdatedBy      int64       `json:"updatedBy"      orm:"updated_by"      description:"更新者"`
 	UpdatedAt      *gtime.Time `json:"updatedAt"      orm:"updated_at"      description:"更新时间"`
@@ -66,7 +66,7 @@ type SysJobUpdateModel struct {
 
 type SysJobUpdateStatusModel struct {
 	JobId     int64       `v:"required" json:"jobId"          orm:"job_id"          description:"任务ID"`
-	Status    string      `v:"required" json:"status"         orm:"status"          description:"状态（0正常 1暂停）"`
+	Status    string      `v:"required" json:"status"         orm:"status"          description:"状态（1正常 0停用）"`
 	UpdatedBy int64       `json:"updatedBy"      orm:"updated_by"      description:"更新者"`
 	UpdatedAt *gtime.Time `json:"updatedAt"      orm:"updated_at"      description:"更新时间"`
 }
@@ -79,5 +79,5 @@ type SysJobDeleteModel struct {
 type SysJobListParam struct {
 	JobName  string `json:"jobName"        orm:"job_name"        description:"任务名称"`
 	JobGroup string `json:"jobGroup"       orm:"job_group"       description:"任务组名"`
-	Status   string `json:"status"         orm:"status"          description:"状态（0正常 1暂停）"`
+	Status   string `json:"status"         orm:"status"          description:"状态（1正常 0停用）"`
 }

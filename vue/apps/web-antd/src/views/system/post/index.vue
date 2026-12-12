@@ -187,17 +187,14 @@ async function handleDelete(row: SysPostListData) {
 async function handleExport() {
   // 导出
   const formValues = tableApi.formApi.form.values;
-  // const res = await getSysPostExportApi({
-  //   ...formValues,
-  //   page: 1,
-  //   pageSize: 2000,
-  // });
-  commonDownloadExcel(getSysPostExportApi, '岗位列表',{
+  const ok = await commonDownloadExcel(getSysPostExportApi, '岗位列表',{
     ...formValues,
     page: 1,
     pageSize: 2000,
   });
-  message.success("导出成功");
+  if (ok) {
+    message.success("导出成功");
+  }
 }
 
 

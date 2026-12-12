@@ -48,6 +48,9 @@ var Http = &gcmd.Command{
 
 func initJobTask(ctx context.Context) error {
 	tasks.TasksInstance(ctx)
-	service.SysJob().InitRegister()
+	// 单个任务注册失败不应阻止服务启动；汇总错误记入日志，失败任务已在 InitRegister 中置为停用。
+	if err := service.SysJob().InitRegister(); err != nil {
+		g.Log().Errorf(ctx, "初始化任务注册存在失败项: %v", err)
+	}
 	return nil
 }

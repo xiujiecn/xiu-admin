@@ -7,7 +7,7 @@
  * @date 2024-03-21
 -->
 <script lang="ts" setup>
-import { Card, CardGrid, Descriptions, DescriptionsItem } from 'ant-design-vue';
+import { Card, CardGrid, Descriptions, DescriptionsItem, Tag } from 'ant-design-vue';
 import type { EchartsUIType } from '@vben/plugins/echarts';
 import { defineComponent, onActivated, onMounted, ref, watch, reactive, computed, onUnmounted } from 'vue';
 
@@ -45,6 +45,21 @@ const { status, data, send, close, open } = useWebSocket(state.server, {
 
 const getIsOpen = computed(() => status.value === 'OPEN');
 
+// 连接状态与最后有效采样时间：断连时保留最后值并明确标记数据已过期。
+const lastSampleAt = ref('');
+const statusText = computed(() => {
+    switch (status.value) {
+        case 'OPEN':
+            return '已连接';
+        case 'CONNECTING':
+            return '连接中';
+        default:
+            return '已断开';
+    }
+});
+const statusColor = computed(() => (status.value === 'OPEN' ? 'green' : 'red'));
+const isDataStale = computed(() => status.value !== 'OPEN');
+
 function handlerSend() {
     send(JSON.stringify({
         e: 'joins',
@@ -68,13 +83,21 @@ watch(data, (newVal) => {
 
 
         // console.log('vue/apps/web-antd/src/views/monitor/server/index.vue data', newVal);
-        const res = JSON.parse(newVal);
-        if (typeof res.d === 'string' && !res.d.startsWith('{')) {
-            res.d = atob(res.d);
+        let res: any;
+        try {
+            res = JSON.parse(newVal);
+            if (typeof res.d === 'string' && !res.d.startsWith('{')) {
+                res.d = atob(res.d);
+            }
+            if (typeof res.d === 'string' && res.d.startsWith('{')) {
+                res.d = JSON.parse(res.d);
+            }
+        } catch (error) {
+            // 非法消息不覆盖已有有效样本。
+            console.warn('monitor server websocket message parse failed', error);
+            return;
         }
-        if (typeof res.d === 'string' && res.d.startsWith('{')) {
-            res.d = JSON.parse(res.d);
-        }
+        lastSampleAt.value = dayjs().format('HH:mm:ss');
         console.log('vue/apps/web-antd/src/views/monitor/server/index.vue res', res);
         if (res.e === 'ws:event:monitor:server:go') {
             handleGoInfo(res.d);
@@ -892,6 +915,13 @@ onActivated(() => {
 </script>
 <template>
     <div class="p-5 flex flex-col gap-3">
+        <div class="flex flex-wrap items-center gap-2">
+            <Tag :color="statusColor">{{ statusText }}</Tag>
+            <span class="text-xs text-gray-500">
+                最后采样：{{ lastSampleAt || '暂无' }}
+            </span>
+            <Tag v-if="isDataStale && lastSampleAt" color="orange">数据已过期</Tag>
+        </div>
         <div class="grid grid-cols-1 gap-3 md:grid-cols-1 lg:grid-cols-3">
             <Card class="w-full">
                 <CardGrid style="width: 50%;">

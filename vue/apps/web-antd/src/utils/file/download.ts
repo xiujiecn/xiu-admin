@@ -107,23 +107,29 @@ export interface DownloadExcelOptions {
  * @param fileName 文件名 不带拓展名
  * @param requestData 请求参数
  * @param options 下载选项
+ * @returns 是否已成功发起下载；失败时返回 false，调用方不应再提示“导出成功”
  */
 export async function commonDownloadExcel(
   api: (data?: any) => Promise<Blob>,
   fileName: string,
   requestData: any = {},
   options: DownloadExcelOptions = {},
-) {
+): Promise<boolean> {
   const hideLoading = message.loading($t('pages.common.downloadLoading'), 0);
   try {
     const { withRandomName = true, fieldMappingTime } = options;
-    console.log('requestData', requestData);
     // 需要处理时间字段映射
     const data = await api(handleRangeTimeValue(requestData, fieldMappingTime));
-    console.log('data', data);
+    if (!data || (data instanceof Blob && data.size === 0)) {
+      message.error('导出失败：未获取到文件内容');
+      return false;
+    }
     downloadExcelFile(data, fileName, withRandomName);
+    return true;
   } catch (error) {
+    // 请求层已统一提示错误；这里只负责阻止上层继续提示成功。
     console.error(error);
+    return false;
   } finally {
     hideLoading();
   }
